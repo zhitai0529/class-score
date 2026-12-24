@@ -26,6 +26,8 @@ function Proof({ file, small = false }) {
   ) : (
     <>
       <img
+        loading="lazy"
+        decoding="async"
         width={small ? "100" : "100%"}
         src={src}
         alt="证明材料"
@@ -72,10 +74,20 @@ import {
   Plus,
   Minus,
 } from "lucide-react";
-type Pic = { image: HTMLImageElement; x?: number; y?: number; r: number };
+const MAX_IMAGES = 50;
+type Pic = {
+  src: string;
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  r: number;
+};
 async function jpeg(p: Pic) {
+  const m = new Image();
+  m.src = p.src;
+  await m.decode();
   const c = document.createElement("canvas"),
-    m = p.image,
     s = Math.min(1, 2200 / Math.max(m.width, m.height));
   c.width = m.width * s;
   c.height = m.height * s;
@@ -94,11 +106,16 @@ async function jpeg(p: Pic) {
     7,
   );
   ctx.stroke();
-  for (const q of [0.87, 0.74, 0.6, 0.45, 0.32]) {
+  for (const q of [0.87, 0.76, 0.66, 0.56, 0.45, 0.32]) {
     const result = await new Promise<Blob>((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject()), "image/jpeg", q),
     );
-    if (result.size <= 1048576) return result;
+    if (result.size <= 320 * 1024 || (q <= 0.56 && result.size <= 1048576)) {
+      c.width = 0;
+      c.height = 0;
+      m.removeAttribute("src");
+      return result;
+    }
   }
   throw Error("压缩后仍超过 1 MB，请裁剪后再试");
 }
@@ -232,7 +249,7 @@ export default function Portal({ admin }: { admin: boolean }) {
           window.scrollTo(0, 0);
         }
         M("");
-        pics.forEach((p) => URL.revokeObjectURL(p.image.src));
+        pics.forEach((p) => URL.revokeObjectURL(p.src));
         P([]);
         Missing(false);
         await load();
@@ -643,7 +660,10 @@ export default function Portal({ admin }: { admin: boolean }) {
             </article>
             <article>
               <h2>
-                证明材料 <small>{total} / 12</small>
+                证明材料{" "}
+                <small>
+                  {total} / {MAX_IMAGES}
+                </small>
               </h2>
               {!closed && (
                 <p className="tip">
@@ -671,7 +691,7 @@ export default function Portal({ admin }: { admin: boolean }) {
               {!closed &&
                 pics.map((p, i) => (
                   <div
-                    key={p.image.src}
+                    key={p.src}
                     id={"proof-" + i}
                     className={"proof " + (p.x == null ? "pending" : "marked")}
                   >
@@ -698,7 +718,13 @@ export default function Portal({ admin }: { admin: boolean }) {
                         });
                       }}
                     >
-                      <img src={p.image.src} alt="点姓名画圈" />
+                      <img
+                        loading="lazy"
+                        decoding="async"
+                        style={{ aspectRatio: p.width + "/" + p.height }}
+                        src={p.src}
+                        alt="点姓名画圈"
+                      />
                       {p.x != null && (
                         <div
                           style={{
@@ -733,7 +759,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        URL.revokeObjectURL(p.image.src);
+                        URL.revokeObjectURL(p.src);
                         P(pics.filter((x) => x !== p));
                       }}
                     >
@@ -741,10 +767,11 @@ export default function Portal({ admin }: { admin: boolean }) {
                     </button>
                   </div>
                 ))}
-              {!closed && total < 12 && (
+              {!closed && total < MAX_IMAGES && (
                 <label className="upload">
                   <ImagePlus size={30} />
-                  添加证明图片<small>支持多选，请保持画面清晰完整</small>
+                  添加证明图片
+                  <small>可分批添加，已交和新增图片合计最多 50 张</small>
                   <input
                     hidden
                     type="file"
@@ -754,11 +781,19 @@ export default function Portal({ admin }: { admin: boolean }) {
                     onChange={async (e) => {
                       const files = Array.from(e.target.files || []);
                       e.target.value = "";
-                      if (files.length + total > 12) return M("最多上传 12 张");
+                      if (files.length + total > MAX_IMAGES)
+                        return M(
+                          "每人最多 " +
+                            MAX_IMAGES +
+                            " 张，还能添加 " +
+                            (MAX_IMAGES - total) +
+                            " 张，请重新选择",
+                        );
                       B(true);
                       M("");
                       try {
-                        for (const file of files) {
+                        for (const [index, file] of files.entries()) {
+                          M("正在读取 " + (index + 1) + " / " + files.length);
                           if (file.size > 25000000) throw Error();
                           const image = new Image();
                           image.src = URL.createObjectURL(file);
@@ -787,8 +822,16 @@ export default function Portal({ admin }: { admin: boolean }) {
                             );
                             await image.decode();
                           }
-                          P((old) => [...old, { image, r: 0.12 }]);
+                          const pic = {
+                            src: image.src,
+                            width: image.width,
+                            height: image.height,
+                            r: 0.12,
+                          };
+                          image.removeAttribute("src");
+                          P((old) => [...old, pic]);
                         }
+                        M("");
                       } catch {
                         M("图片读取失败，请尝试上传截图");
                       } finally {

@@ -9,7 +9,7 @@ const name = "模拟学生",
 let lastLogin,
   scroll,
   uploads = 0;
-async function page(saved, admin = false) {
+async function page(saved, admin = false, existing = 0) {
   const { window: w } = new JSDOM('<div id="root"></div>', {
     pretendToBeVisual: true,
     runScripts: "outside-only",
@@ -44,7 +44,16 @@ async function page(saved, admin = false) {
       lastLogin = JSON.parse(opts.body);
       result.token = "ok";
     }
-    if (a === "mine") result.row = { id, name, files: null };
+    if (a === "mine")
+      result.row = {
+        id,
+        name,
+        files: existing
+          ? JSON.stringify(
+              Array.from({ length: existing }, (_, i) => "old" + i),
+            )
+          : null,
+      };
     if (a === "upload") result.key = "img" + ++uploads;
     if (a === "send") result.editCode = code;
     return Response.json(result);
@@ -101,6 +110,41 @@ async function page(saved, admin = false) {
   await wait(80);
   assert(other.$("[name=code]").required);
   other.w.close();
+  const batch = async (tab, n) => {
+    const input = tab.$("input[type=file]");
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: Array.from({ length: n }, () => ({ size: 40 })),
+    });
+    input.dispatchEvent(new tab.w.Event("change", { bubbles: true }));
+    await wait(120);
+  };
+  const many = await page();
+  await many.login();
+  await batch(many, 12);
+  await batch(many, 39);
+  assert(many.$("output").textContent.includes("还能添加 38 张"));
+  await batch(many, 38);
+  assert.equal(many.w.document.querySelectorAll(".proof").length, 50);
+  assert.equal(many.$("input[type=file]"), null);
+  for (let i = 0; i < 50; i++) {
+    many.$("#proof-" + i + " .photo").click();
+    await wait(1);
+  }
+  many.$("form").requestSubmit();
+  await wait(900);
+  assert.equal(uploads, 52);
+  assert.equal(many.$("code").textContent, code);
+  many.w.close();
+  const partial = await page(cached, false, 49);
+  await partial.login();
+  await batch(partial, 2);
+  assert(partial.$("output").textContent.includes("还能添加 1 张"));
+  await batch(partial, 1);
+  assert(partial.$("#proof-0 .hint").textContent.includes("第 50 张"));
+  assert.equal(partial.$("input[type=file]"), null);
+  partial.w.close();
+  console.log("PASS: 12+38 images, reject 51, existing 49 + 1");
   let manager = await page(cached, true);
   assert(manager.$("[name=code]").required);
   assert(!manager.$(".device"));

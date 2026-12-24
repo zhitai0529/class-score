@@ -68,7 +68,7 @@ class Live(unittest.TestCase):
     api('upload',x,True,data=b'not jpeg',stamp=stamp)
     key=api('upload',x,data=sample,stamp=stamp)['key']
     api('send',y,True,files=[key],stamp='')
-    api('send',x,True,files=[key]*13,stamp=stamp)
+    api('send',x,True,files=[key]*51,stamp=stamp)
     api('send',x,files=[key],stamp=stamp)
     api('send',x,True,files=[key],stamp=stamp)
     api('image',y,True,key=key)
@@ -88,5 +88,3 @@ class Live(unittest.TestCase):
     self.assertEqual(api('mine',x)['row']['score'],1.25)
     for t in (x,y,z):api('logout',t)
     api('list',z,True)
-
-

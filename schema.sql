@@ -82,11 +82,11 @@ begin
  if cfg.deadline<=clock_timestamp() then return '{"error":"已截止，仅可查看"}';end if;
  if coalesce(r.stamp::text,'') is distinct from (p->>'stamp') then return '{"error":"记录已变化，请重新读取"}';end if;
  if a='stage' then
- if (select count(*) from staged where id=who)>=24 then return '{"error":"临时图片过多，请稍后重试"}';end if;
+ if (select count(*) from staged where id=who)>=100 then return '{"error":"临时图片过多，请稍后重试"}';end if;
  insert into staged(path,id,session_hash) values(keyname,who,s.hash);return '{"ok":true}';
  elsif a='send' then
  paths:=array(select jsonb_array_elements_text(p->'files'));
- if cardinality(paths) not between 1 and 12 or cardinality(paths)<>(select count(distinct x) from unnest(paths)x)
+ if cardinality(paths) not between 1 and 50 or cardinality(paths)<>(select count(distinct x) from unnest(paths)x)
  or exists(select from unnest(paths)x where not(x=any(r.files)) and not exists(select from staged join storage.objects on name=path and bucket_id='score-proof' where path=x and staged.id=who and staged.session_hash=s.hash and created>now()-interval '30 minutes')) then return '{"error":"图片无效或已过期，请重新上传"}';end if;
  if r.files=paths then return '{"error":"请先修改材料"}';end if;
  delete from staged where path=any(paths) and id=who;
@@ -113,7 +113,3 @@ end $$;
 revoke all on function public.score_gc(text[]) from public,anon,authenticated;
 grant execute on function public.score_gc(text[]) to service_role;
 do $$declare t text;begin foreach t in array array['people','sessions','staged','limits','audit','settings'] loop execute format('alter table score.%I enable row level security',t); end loop;end $$;
-
-
-
-
