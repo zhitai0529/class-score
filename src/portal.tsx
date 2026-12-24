@@ -533,7 +533,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                       else Remember(e.target.checked);
                     }}
                   />
-                  记住此浏览器（共用设备请取消）
+                  这是我的常用设备，记住我
                 </label>
               )}
               <button
