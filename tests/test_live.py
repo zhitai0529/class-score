@@ -9,10 +9,45 @@ def api(a,t='',bad=False,data=None,**p):
     if bad:
         assert 400<=r.status_code<500,(a,r.status_code)
         return
-    assert r.ok,(a,r.status_code,r.text[:100])
+    assert r.ok,(a,r.status_code,r.reason)
     return r.content if a in ('image','test') else r.json()
 
 class Live(unittest.TestCase):
+ def test_public_cannot_claim(self):
+    api('student',bad=True,first=True,invite='invalid',id='00000000001',name='模拟甲')
+    api('list',bad=True)
+
+ @unittest.skipUnless(__import__('os').getenv('SCORE_SANDBOX')=='yes','requires isolated synthetic record')
+ def test_first_receipt(self):
+    import re
+    admin=Path('local/正式凭证/管理员.txt').read_text(encoding='utf-8-sig')
+    z=api('login',id=re.search(r'学号 (\d+)',admin)[1],name=re.search(r'姓名 (\S+)',admin)[1],code=re.search(r'管理凭证 (\w+)',admin)[1])['token']
+    invite=api('list',z)['invite']
+    api('logout',z)
+    user=dict(id='00000000099',name='模拟验证')
+    api('student',bad=True,first=True,**user)
+    a=api('student',first=True,invite=invite,**user)['token']
+    b=api('student',first=True,invite=invite,**user)['token']
+    self.assertFalse(api('mine',a)['row']['files'])
+    key=api('upload',a,data=sample,stamp='')['key']
+    api('send',b,True,files=[key],stamp='')
+    code=api('send',a,files=[key],stamp='')['editCode']
+    self.assertEqual(len(code),32)
+    api('mine',b,True)
+    api('image',b,True,key=key)
+    api('student',bad=True,first=True,invite=invite,**user)
+    api('student',bad=True,code='wrong',**user)
+    api('logout',a)
+    x=api('student',code=code,**user)['token']
+    self.assertEqual(api('image',x,key=key),sample)
+    stamp=api('mine',x)['row']['stamp']
+    key2=api('upload',x,data=sample,stamp=stamp)['key']
+    self.assertNotIn('editCode',api('send',x,stamp=stamp,files=[key2]))
+    api('logout',x)
+    y=api('student',code=code,**user)['token']
+    self.assertEqual(api('image',y,key=key2),sample)
+    api('logout',y)
+
  def test_probe(self):
     if not api('info')['demo']:self.skipTest('demo only')
     self.assertEqual(api('test',data=sample),sample)
@@ -53,3 +88,5 @@ class Live(unittest.TestCase):
     self.assertEqual(api('mine',x)['row']['score'],1.25)
     for t in (x,y,z):api('logout',t)
     api('list',z,True)
+
+

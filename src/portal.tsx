@@ -108,6 +108,9 @@ export default function Portal({ admin }: { admin: boolean }) {
     [msg, M] = useState(""),
     [q, Q] = useState(""),
     [filter, T] = useState("全部");
+  const [edit, setEdit] = useState(false);
+  const [receipt, setReceipt] = useState("");
+  const invite = location.hash.slice(1).split(/[?&]/)[0];
   const [now, N] = useState(0);
 
   const [keep, K] = useState<string[]>([]);
@@ -160,7 +163,9 @@ export default function Portal({ admin }: { admin: boolean }) {
         await api(action, {
           ...values,
           name: String(values.name).trim(),
-          code: String(values.code).trim(),
+          code: String(values.code || "").trim(),
+          first: !admin && !edit && !closed,
+          invite,
         });
         await load();
       } else if (action === "send") {
@@ -173,15 +178,20 @@ export default function Portal({ admin }: { admin: boolean }) {
           M("正在上传 " + (i + 1) + " / " + pics.length);
           files.push((await api("upload", { stamp }, await jpeg(p))).key);
         }
-        await api("send", { stamp, files });
+        const result = await api("send", { stamp, files });
+        if (result.editCode) {
+          setReceipt(result.editCode);
+          window.scrollTo(0, 0);
+        }
+        M("");
         pics.forEach((p) => URL.revokeObjectURL(p.image.src));
         P([]);
         await load();
-        M("提交成功，凭个人码可再次查看和补交");
+        if (!result.editCode) M("提交成功，仍可凭原修改码查看和补交");
       } else {
         const res = await api(action, { ...values, id });
         if (action === "renew")
-          prompt("新个人码仅显示一次，请私发给本人", res.token);
+          prompt("新修改码仅显示一次，请私发给本人", res.token);
         await load();
         M("已保存");
       }
@@ -191,7 +201,7 @@ export default function Portal({ admin }: { admin: boolean }) {
       B(false);
     }
   }
-  function edit(i: number, patch: Partial<Pic>) {
+  function editPicture(i: number, patch: Partial<Pic>) {
     P(pics.map((p, j) => (i === j ? { ...p, ...patch } : p)));
   }
   function download() {
@@ -239,6 +249,30 @@ export default function Portal({ admin }: { admin: boolean }) {
         {data.demo && (
           <p className="tip">模拟测试中，请勿填写真实信息或上传真实材料。</p>
         )}
+        {receipt && (
+          <article role="status">
+            <h2>
+              <Check />
+              提交成功，请保存修改码
+            </h2>
+            <code style={{ userSelect: "all" }}>{receipt}</code>
+            <p>请截图或复制保存。再次查看、补交或修改都需要此码，请勿转发。</p>
+            <button
+              type="button"
+              className="primary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(receipt);
+                  M("修改码已复制");
+                } catch {
+                  prompt("长按复制修改码", receipt);
+                }
+              }}
+            >
+              复制修改码
+            </button>
+          </article>
+        )}
         {msg && (
           <output role="status" onClick={() => M("")}>
             {msg}　×
@@ -255,12 +289,30 @@ export default function Portal({ admin }: { admin: boolean }) {
           <article>
             <h2>
               <LockKeyhole size={20} />
-              {admin ? "验证班长身份" : "验证个人信息"}
+              {admin ? "验证班长身份" : "填写个人信息"}
             </h2>
             {!admin && (
-              <p className="tip">
-                每张证明都必须圈出自己的姓名。上传后点姓名即可加红圈。
-              </p>
+              <>
+                <nav>
+                  {["首次提交", "查看或修改"].map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={busy || (!i && !!closed)}
+                      className={!!i === !!(edit || closed) ? "on" : ""}
+                      onClick={() => {
+                        setEdit(!!i);
+                        M("");
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                <p className="tip">
+                  每张证明都必须圈出自己的姓名。上传后点姓名即可加红圈。
+                </p>
+              </>
             )}
             <form
               onSubmit={(e) => {
@@ -285,25 +337,46 @@ export default function Portal({ admin }: { admin: boolean }) {
                   />
                 </label>
               </div>
-              <label>
-                {admin ? "管理凭证" : "个人码"}
-                <input
-                  required
-                  type="password"
-                  name="code"
-                  autoComplete="off"
-                  placeholder={
-                    admin ? "请输入独立管理凭证" : "请输入班长私发的个人码"
-                  }
-                />
-              </label>
+              {(admin || edit || closed) && (
+                <label>
+                  {admin ? "管理凭证" : "个人修改码"}
+                  <input
+                    required
+                    type="password"
+                    name="code"
+                    autoComplete="off"
+                    placeholder={
+                      admin
+                        ? "请输入独立管理凭证"
+                        : "请输入首次提交后生成的修改码"
+                    }
+                  />
+                </label>
+              )}
               <p>
                 {admin
                   ? "登录有效期 2 小时，使用后请退出。"
-                  : "首次提交、补交和查询均使用同一个码。遗失请联系班长重置。"}
+                  : edit || closed
+                    ? "凭修改码查看审核结果或补交。遗失请联系班长核实身份后重置。"
+                    : invite
+                      ? "首次提交不用填码。提交成功后会生成个人修改码，请截图保存。"
+                      : "首次提交请从班群的完整收集链接进入。已提交的同学可选择「查看或修改」。"}
               </p>
-              <button className="primary" disabled={busy || !data.serverTime}>
-                {busy ? "验证中…" : admin ? "进入班长管理" : "进入我的材料"}
+              <button
+                className="primary"
+                disabled={
+                  busy ||
+                  !data.serverTime ||
+                  (!admin && !edit && !closed && !invite)
+                }
+              >
+                {busy
+                  ? "验证中…"
+                  : admin
+                    ? "进入班长管理"
+                    : edit || closed
+                      ? "进入我的材料"
+                      : "验证并上传图片"}
               </button>
             </form>
           </article>
@@ -327,9 +400,10 @@ export default function Portal({ admin }: { admin: boolean }) {
               <button
                 disabled={busy}
                 onClick={() => {
-                  const link = new URL("../", location.href).href;
-                  navigator.clipboard
-                    .writeText(link)
+                  const link =
+                    new URL("../", location.href).href + "#" + data.invite;
+                  Promise.resolve()
+                    .then(() => navigator.clipboard.writeText(link))
                     .then(() => M("收集链接已复制"))
                     .catch(() => prompt("复制链接", link));
                 }}
@@ -426,16 +500,18 @@ export default function Portal({ admin }: { admin: boolean }) {
                         </form>
                       </>
                     )}
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        confirm(
-                          "确认已核实本人身份？原个人码和登录会话将失效。",
-                        ) && act("renew", undefined, r.id)
-                      }
-                    >
-                      重置个人码
-                    </button>
+                    {r.files && (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          confirm(
+                            "确认已核实本人身份？原修改码和登录会话将失效。",
+                          ) && act("renew", undefined, r.id)
+                        }
+                      >
+                        重置修改码
+                      </button>
+                    )}
                     {events(r)
                       .reverse()
                       .map((entry, i) => (
@@ -511,7 +587,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                       className="photo"
                       onClick={(e) => {
                         const b = e.currentTarget.getBoundingClientRect();
-                        edit(i, {
+                        editPicture(i, {
                           x: (e.clientX - b.left) / b.width,
                           y: (e.clientY - b.top) / b.height,
                         });
@@ -530,14 +606,14 @@ export default function Portal({ admin }: { admin: boolean }) {
                     </div>
                     <button
                       type="button"
-                      onClick={() => edit(i, { r: Math.max(0.02, p.r - 0.02) })}
+                      onClick={() => editPicture(i, { r: Math.max(0.02, p.r - 0.02) })}
                     >
                       <Minus size={16} />
                       缩小圈
                     </button>
                     <button
                       type="button"
-                      onClick={() => edit(i, { r: Math.min(0.45, p.r + 0.02) })}
+                      onClick={() => editPicture(i, { r: Math.min(0.45, p.r + 0.02) })}
                     >
                       <Plus size={16} />
                       放大圈
@@ -632,3 +708,4 @@ export default function Portal({ admin }: { admin: boolean }) {
 createRoot(document.getElementById("root")!).render(
   <Portal admin={location.pathname.includes("/admin/")} />,
 );
+

@@ -46,14 +46,17 @@ Deno.serve(async req=>{
  return json({key})
  }
  if(!['student','login','info','logout','mine','image','list','deadline','renew','score','return','send'].includes(action))return json({},403)
- const {id,name,code,key,stamp,files,deadline,score,note}=await req.json()
+ const {id,name,code,invite,first,key,stamp,files,deadline,score,note}=await req.json()
  const token=crypto.randomUUID().replaceAll('-','')
  if(action==='score'&&!/^\d{1,5}(\.\d{1,2})?$/.test(String(score)))return json({error:'请输入有效分数'},400)
- const result=await call({id,name,key,stamp,files,deadline,score,note:String(note??''),secret:await digest(String(code||'')),newhash:await digest(token)})
+ const result=await call({id,name,invite,first:first===true,issue:action==='send',key,stamp,files,deadline,score,note:String(note??''),secret:await digest(String(code||'')),newhash:await digest(token)})
  if(result.error)return json(result,403)
+ if(action==='send'&&result.issued)result.editCode=token
  if(action==='image'&&result.ok)return image(await api(bucket+'/'+key,undefined,'GET'))
  if(['student','login','renew'].includes(action))result.token=token
- if(['student','send','login'].includes(action))await clean().catch(()=>console.error('gc failed'))
+ if(['student','send','login'].includes(action))EdgeRuntime.waitUntil(clean().catch(()=>console.error('gc failed')))
  return json(result)
  }catch{return json({error:'请求失败，请刷新检查记录'},400)}
 })
+
+
