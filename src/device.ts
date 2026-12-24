@@ -18,11 +18,11 @@ export function persistSession(token: string) {
   }
 }
 const slot = "class-score:student:v1";
-const bytes = new TextEncoder();
+
 async function deviceKey(id: string, name: string, salt: Uint8Array) {
   const material = await crypto.subtle.importKey(
     "raw",
-    bytes.encode(JSON.stringify([id, name])),
+    new TextEncoder().encode(JSON.stringify([id, name])),
     "PBKDF2",
     false,
     ["deriveKey"],

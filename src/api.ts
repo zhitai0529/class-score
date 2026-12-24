@@ -6,11 +6,38 @@ export function restoreSession(value: string) {
   token = value;
 }
 export async function api(action: string, data: any = {}, file?: Blob) {
+  // Bound startup reads, including response decoding. Never replay a write.
+  if (action !== "mine" && action !== "info")
+    return request(action, data, file);
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : undefined;
+  let timer;
+  try {
+    return await Promise.race([
+      request(action, data, file, controller?.signal),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(Error("连接超时，请切换网络重试"));
+          controller?.abort();
+        }, 12000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function request(
+  action: string,
+  data: any,
+  file?: Blob,
+  signal?: AbortSignal,
+) {
   const r = await fetch(
     "https://qzewsffiztsdpgqajwyy.supabase.co/functions/v1/class-score/" +
       action,
     {
       method: "POST",
+      signal,
       headers: {
         "content-type": file ? "image/jpeg" : "application/json",
         "x-session": token,

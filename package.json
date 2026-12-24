@@ -4,8 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "npm run build && node tests/portal.cjs && python -m unittest discover -s tests",
-    "build": "esbuild src/portal.tsx --bundle --minify --jsx=automatic --outfile=docs/app.js --target=es2020"
+    "test": "npm run build && node tests/startup.cjs && node tests/portal.cjs && python -m unittest discover -s tests",
+    "build": "node build.cjs"
   },
   "repository": {
     "type": "git",

@@ -164,6 +164,7 @@ export default function Portal({ admin }: { admin: boolean }) {
     [q, Q] = useState(""),
     [filter, T] = useState("全部");
   const [initial] = useState(() => (admin ? "" : savedSession()));
+  const [offline, Offline] = useState(false);
   const [restoring, Restoring] = useState(!!initial);
   const [saved, Saved] = useState(() => !admin && (remembered() || !!initial));
   const [edit, setEdit] = useState(saved);
@@ -256,7 +257,8 @@ export default function Portal({ admin }: { admin: boolean }) {
             if (savedSession() === initial) forget();
             M("登录已失效，请使用修改码重新验证。");
           } else {
-            M("自动登录失败，请刷新重试或使用修改码。");
+            Offline(true);
+            return;
           }
           Saved(false);
         } finally {
@@ -265,7 +267,7 @@ export default function Portal({ admin }: { admin: boolean }) {
       }
       await load("info");
     }
-    start().catch(() => M("连接失败，请刷新重试"));
+    start().catch(() => Offline(true));
   }, []);
   useEffect(() => {
     const t = setInterval(() => N(Date.now() + (data.offset || 0)), 1000);
@@ -276,7 +278,10 @@ export default function Portal({ admin }: { admin: boolean }) {
     B(true);
     M("");
     try {
-      const values = Object.fromEntries(new FormData(form));
+      const values: Record<string, FormDataEntryValue> = {};
+      new FormData(form).forEach((value, key) => {
+        values[key] = value;
+      });
       if (action === "logout") {
         if (!admin && savedSession() === currentSession()) forget();
         const closing = api("logout");
@@ -387,6 +392,20 @@ export default function Portal({ admin }: { admin: boolean }) {
       B(false);
     }
   }
+  if (offline)
+    return (
+      <main>
+        <article role="alert">
+          <h2>暂时连不上材料系统</h2>
+          <p>
+            请检查网络，或在移动数据和 Wi-Fi 之间切换后重试。无需清除微信缓存。
+          </p>
+          <button className="primary" onClick={() => location.reload()}>
+            重新连接
+          </button>
+        </article>
+      </main>
+    );
   if (restoring)
     return (
       <main>
@@ -615,11 +634,13 @@ export default function Portal({ admin }: { admin: boolean }) {
               >
                 {busy
                   ? "验证中…"
-                  : admin
-                    ? "进入班长管理"
-                    : edit || closed
-                      ? "进入我的材料"
-                      : "验证并上传图片"}
+                  : !data.serverTime
+                    ? "正在连接…"
+                    : admin
+                      ? "进入班长管理"
+                      : edit || closed
+                        ? "进入我的材料"
+                        : "验证并上传图片"}
               </button>
             </form>
           </article>
