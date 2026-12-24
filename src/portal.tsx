@@ -526,6 +526,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                 <label className="remember">
                   <input
                     type="checkbox"
+                    aria-describedby="remember-help"
                     checked={remember}
                     disabled={busy}
                     onChange={(e) => {
@@ -535,6 +536,13 @@ export default function Portal({ admin }: { admin: boolean }) {
                   />
                   这是我的常用设备，记住我
                 </label>
+              )}
+              {!admin && (
+                <p id="remember-help">
+                  <small>
+                    勾选后，下次在同一台设备上用原来的浏览器打开，只需填写姓名和完整学号。在微信里提交的，请仍从微信打开。换设备、换浏览器或清除网站数据后，需要输入修改码。
+                  </small>
+                </p>
               )}
               <button
                 className="primary"
