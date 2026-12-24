@@ -1,13 +1,49 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>模拟图片测试</title><link rel="stylesheet" href="style.css">
-<main><section><h1>模拟图片测试</h1><p>仅生成测试图，不读取相册或班级资料。</p></section>
-<article><canvas width="320" height="140" style="width:100%"></canvas><p>上传至私有空间，比对回传图片后自动删除。</p><button class="primary">开始测试</button><p id="result" role="status"></p></article></main>
-<script>
-const b=document.querySelector('button');document.querySelector('canvas').outerHTML='<img width=100% src=sample.jpg alt=模拟证明>';b.onclick=async()=>{b.disabled=true;result.textContent='正在测试…'
-try{let blob=await (await fetch('sample.jpg')).blob(),t=performance.now()
-let r=await fetch('https://qzewsffiztsdpgqajwyy.supabase.co/functions/v1/class-score/test',{method:'POST',body:blob})
-let a=new Uint8Array(await blob.arrayBuffer()),d=new Uint8Array(await r.arrayBuffer())
-if(!r.ok||a.length!==d.length||!a.every((v,i)=>v===d[i]))throw Error()
-result.textContent='上传、下载、比对和删除成功 · '+((performance.now()-t)/1000).toFixed(2)+' 秒'
-}catch{result.textContent='测试未通过，请稍后重试'}finally{b.disabled=false}}
-</script></html>
-
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>模拟图片测试</title
+  ><link rel="stylesheet" href="style.css" />
+  <main>
+    <section>
+      <h1>模拟图片测试</h1>
+      <p>仅生成测试图，不读取相册或班级资料。</p>
+    </section>
+    <article>
+      <canvas width="320" height="140" style="width: 100%"></canvas>
+      <p>上传至私有空间，比对回传图片后自动删除。</p>
+      <button class="primary">开始测试</button>
+      <p id="result" role="status"></p>
+    </article>
+  </main>
+  <script>
+    const b = document.querySelector("button");
+    document.querySelector("canvas").outerHTML =
+      "<img width=100% src=sample.jpg alt=模拟证明>";
+    b.onclick = async () => {
+      b.disabled = true;
+      result.textContent = "正在测试…";
+      try {
+        let blob = await (await fetch("sample.jpg")).blob(),
+          t = performance.now();
+        let r = await fetch(
+          "https://qzewsffiztsdpgqajwyy.supabase.co/functions/v1/class-score/test",
+          { method: "POST", body: blob },
+        );
+        let a = new Uint8Array(await blob.arrayBuffer()),
+          d = new Uint8Array(await r.arrayBuffer());
+        if (!r.ok || a.length !== d.length || !a.every((v, i) => v === d[i]))
+          throw Error();
+        result.textContent =
+          "上传、下载、比对和删除成功 · " +
+          ((performance.now() - t) / 1000).toFixed(2) +
+          " 秒";
+      } catch {
+        result.textContent = "测试未通过，请稍后重试";
+      } finally {
+        b.disabled = false;
+      }
+    };
+  </script>
+</html>

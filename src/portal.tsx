@@ -1,0 +1,634 @@
+import { api } from "./api";
+import { createRoot } from "react-dom/client";
+function Proof({ file, small = false }) {
+  const [src, set] = useState(""),
+    [err, E] = useState(false),
+    [zoom, Z] = useState(false);
+  useEffect(() => {
+    let alive = true,
+      url = "";
+    api("image", { key: file })
+      .then((r) => r.blob())
+      .then((b) => {
+        if (alive) set((url = URL.createObjectURL(b)));
+      })
+      .catch(() => E(true));
+    return () => {
+      alive = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file]);
+  return err ? (
+    <p>读取失败，请刷新重试</p>
+  ) : !src ? (
+    <small>读取中…</small>
+  ) : (
+    <>
+      <img
+        width={small ? "100" : "100%"}
+        src={src}
+        alt="证明材料"
+        onClick={() => Z(true)}
+      />
+      {zoom && (
+        <div className="zoom" onClick={() => Z(false)}>
+          <img src={src} alt="点击关闭" />
+        </div>
+      )}
+    </>
+  );
+}
+function Gallery({ row }) {
+  const [show, S] = useState(false);
+  return (
+    <>
+      <button onClick={() => S(!show)}>
+        {show ? "收起图片" : "查看全部证明"} · {JSON.parse(row.files).length} 张
+      </button>
+      {show && (
+        <div>
+          {JSON.parse(row.files).map((file) => (
+            <Proof key={file} file={file} small />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+("use client");
+import { Manage } from "./manage";
+import { beijing, events, list, save } from "./backup";
+import { useState, useEffect } from "react";
+import {
+  BookOpenCheck,
+  ImagePlus,
+  ArrowRight,
+  LockKeyhole,
+  Check,
+  Users,
+  FileDown,
+  FolderOpen,
+  Plus,
+  Minus,
+} from "lucide-react";
+type Pic = { image: HTMLImageElement; x?: number; y?: number; r: number };
+async function jpeg(p: Pic) {
+  const c = document.createElement("canvas"),
+    m = p.image,
+    s = Math.min(1, 2200 / Math.max(m.width, m.height));
+  c.width = m.width * s;
+  c.height = m.height * s;
+  const ctx = c.getContext("2d")!;
+  ctx.drawImage(m, 0, 0, c.width, c.height);
+  ctx.strokeStyle = "#ff1628";
+  ctx.lineWidth = Math.max(2, c.width * 0.005);
+  ctx.beginPath();
+  ctx.ellipse(
+    p.x! * c.width,
+    p.y! * c.height,
+    p.r * c.width,
+    p.r * c.width * 0.5,
+    0,
+    0,
+    7,
+  );
+  ctx.stroke();
+  for (const q of [0.87, 0.74, 0.6, 0.45, 0.32]) {
+    const result = await new Promise<Blob>((resolve, reject) =>
+      c.toBlob((b) => (b ? resolve(b) : reject()), "image/jpeg", q),
+    );
+    if (result.size <= 1048576) return result;
+  }
+  throw Error("压缩后仍超过 1 MB，请裁剪后再试");
+}
+export default function Portal({ admin }: { admin: boolean }) {
+  const [data, D] = useState<any>({}),
+    [pics, P] = useState<Pic[]>([]),
+    [busy, B] = useState(false),
+    [msg, M] = useState(""),
+    [q, Q] = useState(""),
+    [filter, T] = useState("全部");
+  const [now, N] = useState(0);
+
+  const [keep, K] = useState<string[]>([]);
+  const total = keep.length + pics.length,
+    row = data.row,
+    stamp = row?.stamp || "";
+  const state = (r) =>
+    !r.files
+      ? "未提交"
+      : r.returned
+        ? "退回修改"
+        : r.score == null
+          ? "待审核"
+          : "已评分";
+  const rows = data.rows || [],
+    closed = data.deadline && now >= Date.parse(data.deadline);
+  async function load(action = admin ? "list" : "mine") {
+    const v = await api(action);
+    N(v.serverTime);
+    D({ ...v, offset: v.serverTime - Date.now() });
+    if (v.row) K(JSON.parse(v.row.files || "[]"));
+  }
+  useEffect(() => {
+    if (!data.rows && !data.row) return;
+    const t = setTimeout(() => location.reload(), 7200000);
+    return () => clearTimeout(t);
+  }, [!!data.rows, !!data.row]);
+  useEffect(() => {
+    load("info").catch(() => M("连接失败，请刷新重试"));
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => N(Date.now() + (data.offset || 0)), 1000);
+    return () => clearInterval(t);
+  }, [data.offset]);
+  async function act(action: string, form?: HTMLFormElement, id = "") {
+    if (busy) return;
+    B(true);
+    M("");
+    try {
+      const values = Object.fromEntries(new FormData(form));
+      if (action === "logout") {
+        try {
+          await api("logout");
+        } finally {
+          location.reload();
+        }
+        return;
+      }
+      if (action === "student" || action === "login") {
+        await api(action, {
+          ...values,
+          name: String(values.name).trim(),
+          code: String(values.code).trim(),
+        });
+        await load();
+      } else if (action === "send") {
+        if (closed) throw Error("已截止");
+        if (!total || pics.some((p) => p.x == null))
+          throw Error("请上传图片并逐张点选姓名");
+        if (stamp && !confirm("更新后将重新审核，是否继续？")) return;
+        const files = [...keep];
+        for (const [i, p] of pics.entries()) {
+          M("正在上传 " + (i + 1) + " / " + pics.length);
+          files.push((await api("upload", { stamp }, await jpeg(p))).key);
+        }
+        await api("send", { stamp, files });
+        pics.forEach((p) => URL.revokeObjectURL(p.image.src));
+        P([]);
+        await load();
+        M("提交成功，凭个人码可再次查看和补交");
+      } else {
+        const res = await api(action, { ...values, id });
+        if (action === "renew")
+          prompt("新个人码仅显示一次，请私发给本人", res.token);
+        await load();
+        M("已保存");
+      }
+    } catch (e) {
+      M(e.message || "连接失败，请重试");
+    } finally {
+      B(false);
+    }
+  }
+  function edit(i: number, patch: Partial<Pic>) {
+    P(pics.map((p, j) => (i === j ? { ...p, ...patch } : p)));
+  }
+  function download() {
+    save(new Blob([list(rows)], { type: "text/csv" }), "班级附加分.csv");
+  }
+  return (
+    <>
+      <header>
+        <strong>
+          <BookOpenCheck /> 班级手册
+        </strong>
+        {data.rows || row ? (
+          <button disabled={busy} onClick={() => act("logout")}>
+            退出登录
+          </button>
+        ) : (
+          <small>{admin ? "班长专用" : "学生端"}</small>
+        )}
+      </header>
+      <main>
+        <section>
+          <div>
+            <small>{admin ? "班级管理" : "期末材料收集"}</small>
+            <h1>
+              {admin
+                ? data.rows
+                  ? "审核与统计"
+                  : "班长登录"
+                : "附加分证明提交"}
+            </h1>
+            <p>
+              {admin
+                ? data.rows
+                  ? "核对证明图片，登记每位同学的总分。"
+                  : "使用独立管理凭证登录。"
+                : "填写个人信息，上传图片并圈出姓名。"}
+            </p>
+          </div>
+          <aside aria-hidden>
+            <i />
+            <i />
+            <b>✓</b>
+          </aside>
+        </section>
+        {data.demo && (
+          <p className="tip">模拟测试中，请勿填写真实信息或上传真实材料。</p>
+        )}
+        {msg && (
+          <output role="status" onClick={() => M("")}>
+            {msg}　×
+          </output>
+        )}
+        {!admin && data.deadline && (
+          <div className="notice">
+            {closed ? "已截止 · 仅可凭码查看" : "提交与修改截止"}　
+            {beijing(data.deadline).slice(0, 16)}（北京时间）
+          </div>
+        )}
+
+        {!data.rows && !row ? (
+          <article>
+            <h2>
+              <LockKeyhole size={20} />
+              {admin ? "验证班长身份" : "验证个人信息"}
+            </h2>
+            {!admin && (
+              <p className="tip">
+                每张证明都必须圈出自己的姓名。上传后点姓名即可加红圈。
+              </p>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                act(admin ? "login" : "student", e.currentTarget);
+              }}
+            >
+              <div className="grid">
+                <label>
+                  真实姓名
+                  <input name="name" required placeholder="请输入本人姓名" />
+                </label>
+                <label>
+                  完整学号
+                  <input
+                    name="id"
+                    required
+                    inputMode="numeric"
+                    pattern="[0-9]{11}"
+                    maxLength={11}
+                    placeholder="11 位学号"
+                  />
+                </label>
+              </div>
+              <label>
+                {admin ? "管理凭证" : "个人码"}
+                <input
+                  required
+                  type="password"
+                  name="code"
+                  autoComplete="off"
+                  placeholder={
+                    admin ? "请输入独立管理凭证" : "请输入班长私发的个人码"
+                  }
+                />
+              </label>
+              <p>
+                {admin
+                  ? "登录有效期 2 小时，使用后请退出。"
+                  : "首次提交、补交和查询均使用同一个码。遗失请联系班长重置。"}
+              </p>
+              <button className="primary" disabled={busy || !data.serverTime}>
+                {busy ? "验证中…" : admin ? "进入班长管理" : "进入我的材料"}
+              </button>
+            </form>
+          </article>
+        ) : admin ? (
+          <>
+            <Manage
+              data={data}
+              closed={closed}
+              load={load}
+              busy={busy}
+              lock={B}
+              notify={M}
+            />
+            <article>
+              <h2>
+                <FolderOpen /> 班级名单 · {rows.length} 人
+              </h2>
+              <p>
+                发到班群时，请点下方按钮复制学生链接。请勿转发浏览器里的管理网址。
+              </p>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const link = new URL("../", location.href).href;
+                  navigator.clipboard
+                    .writeText(link)
+                    .then(() => M("收集链接已复制"))
+                    .catch(() => prompt("复制链接", link));
+                }}
+              >
+                复制学生收集链接
+              </button>{" "}
+              <button onClick={download}>
+                <FileDown size={17} />
+                导出 CSV
+              </button>{" "}
+              <button
+                disabled={busy}
+                onClick={() =>
+                  load()
+                    .then(() => M("已刷新"))
+                    .catch(() => M("刷新失败"))
+                }
+              >
+                刷新
+              </button>
+              <input
+                placeholder="搜索姓名或学号"
+                value={q}
+                onChange={(e) => Q(e.target.value)}
+              />
+              {["全部", "未提交", "待审核", "退回修改", "已评分"].map((t) => (
+                <button
+                  key={t}
+                  className={filter === t ? "on" : ""}
+                  onClick={() => T(t)}
+                >
+                  {t}{" "}
+                  {rows.filter((r) => t === "全部" || state(r) === t).length}
+                </button>
+              ))}
+              {rows
+                .filter(
+                  (r) =>
+                    (r.name + r.id).includes(q) &&
+                    (filter === "全部" || filter === state(r)),
+                )
+                .map((r) => (
+                  <details key={r.id}>
+                    <summary>
+                      {r.name} · {r.id}　{state(r)} {r.score}
+                    </summary>
+                    {r.files && (
+                      <>
+                        <p>
+                          最后提交于 {beijing(r.submitted)}（北京时间） ·
+                          点击图片放大
+                        </p>
+                        <Gallery row={r} />
+                        <form
+                          key={r.stamp}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            act("score", e.currentTarget, r.id);
+                          }}
+                        >
+                          <input type="hidden" name="stamp" value={r.stamp} />
+                          <label>
+                            核定总分
+                            <input
+                              required
+                              name="score"
+                              type="number"
+                              min="0"
+                              max="99999"
+                              step=".01"
+                              defaultValue={r.score ?? ""}
+                            />
+                          </label>
+                          <label>
+                            给同学的备注或退回原因
+                            <textarea
+                              name="note"
+                              maxLength={500}
+                              defaultValue={r.note}
+                            />
+                          </label>
+                          <button className="on" disabled={busy}>
+                            保存评分
+                          </button>
+                          <button
+                            disabled={busy}
+                            type="button"
+                            onClick={(e) =>
+                              act("return", e.currentTarget.form, r.id)
+                            }
+                          >
+                            退回修改
+                          </button>
+                        </form>
+                      </>
+                    )}
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        confirm(
+                          "确认已核实本人身份？原个人码和登录会话将失效。",
+                        ) && act("renew", undefined, r.id)
+                      }
+                    >
+                      重置个人码
+                    </button>
+                    {events(r)
+                      .reverse()
+                      .map((entry, i) => (
+                        <p key={i}>
+                          {beijing(entry.at)} · {entry.event}
+                        </p>
+                      ))}
+                  </details>
+                ))}
+            </article>
+          </>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              act("send");
+            }}
+          >
+            <article>
+              <h2>
+                {row.name} · {state(row)}{" "}
+                {row.score != null ? row.score + " 分" : ""}
+              </h2>
+              {row.note && <p className="tip">班长备注　{row.note}</p>}
+              {row.submitted && (
+                <small>最后提交于 {beijing(row.submitted)}（北京时间）</small>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    !pics.length &&
+                    keep.length === JSON.parse(row.files || "[]").length
+                  )
+                    load().catch((e) => M(e.message));
+                  else M("请先保存变更");
+                }}
+              >
+                刷新状态
+              </button>
+            </article>
+            <article>
+              <h2>
+                证明材料 <small>{total} / 12</small>
+              </h2>
+              {!closed && (
+                <p className="tip">
+                  <span>◎</span> 请在每张图上点一下自己的姓名，自动加红圈。
+                </p>
+              )}
+              {stamp && !closed && (
+                <p>移除或补交后，请保存并重新提交。修改后会重新审核。</p>
+              )}
+              {keep.map((k) => (
+                <div key={k}>
+                  <Proof file={k} />
+                  {!closed && (
+                    <button
+                      disabled={busy}
+                      type="button"
+                      onClick={() => K(keep.filter((t) => t !== k))}
+                    >
+                      移除这张
+                    </button>
+                  )}
+                </div>
+              ))}
+              {!closed &&
+                pics.map((p, i) => (
+                  <div key={p.image.src}>
+                    <div
+                      className="photo"
+                      onClick={(e) => {
+                        const b = e.currentTarget.getBoundingClientRect();
+                        edit(i, {
+                          x: (e.clientX - b.left) / b.width,
+                          y: (e.clientY - b.top) / b.height,
+                        });
+                      }}
+                    >
+                      <img src={p.image.src} alt="点姓名画圈" />
+                      {p.x != null && (
+                        <div
+                          style={{
+                            left: p.x * 100 + "%",
+                            top: p.y! * 100 + "%",
+                            width: p.r * 200 + "%",
+                          }}
+                        />
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => edit(i, { r: Math.max(0.02, p.r - 0.02) })}
+                    >
+                      <Minus size={16} />
+                      缩小圈
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => edit(i, { r: Math.min(0.45, p.r + 0.02) })}
+                    >
+                      <Plus size={16} />
+                      放大圈
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        URL.revokeObjectURL(p.image.src);
+                        P(pics.filter((x) => x !== p));
+                      }}
+                    >
+                      移除
+                    </button>
+                  </div>
+                ))}
+              {!closed && total < 12 && (
+                <label className="upload">
+                  <ImagePlus size={30} />
+                  添加证明图片<small>支持多选，请保持画面清晰完整</small>
+                  <input
+                    hidden
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    disabled={busy}
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = "";
+                      if (files.length + total > 12) return M("最多上传 12 张");
+                      B(true);
+                      M("");
+                      try {
+                        for (const file of files) {
+                          if (file.size > 25000000) throw Error();
+                          const image = new Image();
+                          image.src = URL.createObjectURL(file);
+                          await image.decode();
+                          if (Math.max(image.width, image.height) > 2200) {
+                            const c = document.createElement("canvas"),
+                              s = 2200 / Math.max(image.width, image.height);
+                            c.width = image.width * s;
+                            c.height = image.height * s;
+                            c.getContext("2d")!.drawImage(
+                              image,
+                              0,
+                              0,
+                              c.width,
+                              c.height,
+                            );
+                            URL.revokeObjectURL(image.src);
+                            image.src = URL.createObjectURL(
+                              await new Promise<Blob>((ok, fail) =>
+                                c.toBlob(
+                                  (b) => (b ? ok(b) : fail()),
+                                  "image/jpeg",
+                                  0.94,
+                                ),
+                              ),
+                            );
+                            await image.decode();
+                          }
+                          P((old) => [...old, { image, r: 0.12 }]);
+                        }
+                      } catch {
+                        M("图片读取失败，请尝试上传截图");
+                      } finally {
+                        B(false);
+                      }
+                    }}
+                  />
+                </label>
+              )}
+            </article>
+            {!closed && (
+              <button disabled={busy} className="primary">
+                {busy ? "处理中…" : stamp ? "保存并重新提交" : "提交材料"}{" "}
+                <ArrowRight size={19} />
+              </button>
+            )}
+            <footer>
+              <LockKeyhole size={14} />{" "}
+              仅本人凭码和班长可查看，请勿上传无关个人信息
+            </footer>
+          </form>
+        )}
+      </main>
+    </>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <Portal admin={location.pathname.includes("/admin/")} />,
+);

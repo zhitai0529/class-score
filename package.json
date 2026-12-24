@@ -1,0 +1,30 @@
+{
+  "name": "class-score",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "python -m unittest discover -s tests",
+    "build": "esbuild src/portal.tsx --bundle --minify --jsx=automatic --outfile=docs/app.js --target=es2020"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhitai0529/class-score.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/zhitai0529/class-score/issues"
+  },
+  "homepage": "https://github.com/zhitai0529/class-score#readme",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "lucide-react": "^1.96.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
