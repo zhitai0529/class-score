@@ -119,6 +119,39 @@ export async function backup(rows: any[], progress: (s: string) => void) {
   try {
     await add("全班成绩.csv", strToU8(list(rows)));
     await add("操作记录.csv", strToU8(historyTable(rows)));
+    await add(
+      "材料关联.csv",
+      strToU8(
+        csv([
+          [
+            "学号",
+            "图片编号",
+            "类型",
+            "关联姓名页编号",
+            "团队名称",
+            "本人身份",
+          ],
+          ...rows.flatMap((r) => {
+            const keys = JSON.parse(r.files || "[]");
+            return keys.map((key, i) => {
+              const m = r.materials?.[key];
+              return [
+                r.id + "\t",
+                i + 1,
+                m?.kind === "extra"
+                  ? "补充截图"
+                  : m?.kind === "team"
+                    ? "团队证明"
+                    : "个人证明",
+                m?.parent ? keys.indexOf(m.parent) + 1 : "",
+                m?.team || "",
+                m?.role || "",
+              ];
+            });
+          }),
+        ]),
+      ),
+    );
     const files = rows
       .filter((r) => r.files)
       .flatMap((r) =>

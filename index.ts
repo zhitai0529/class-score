@@ -25,7 +25,7 @@ Deno.serve(async req=>{
  const hash=await digest(req.headers.get('x-session')||'')
  const call=(fields={})=>rpc('score_api',{p:{...fields,action,ip,hash}})
  const size=Number(req.headers.get('content-length'))
- if(!size||size>(action==='upload'?1048576:action==='test'?18082:16384))return json({error:'文件过大或为空'},413)
+ if(!size||size>(action==='upload'?1048576:action==='test'?18082:32768))return json({error:'文件过大或为空'},413)
  if(action==='test'){
  const data=new Uint8Array(await req.arrayBuffer())
  if(await digest(data)!=='f6ae9c536554d4586678e741aa4fb7d24a7b6b837b451aa9b0ec39af1088ee76'||!(await call()).ok)return json({error:'测试未启用或过于频繁'},403)
@@ -46,10 +46,10 @@ Deno.serve(async req=>{
  return json({key})
  }
  if(!['student','login','info','logout','mine','image','list','deadline','renew','score','return','send'].includes(action))return json({},403)
- const {id,name,code,invite,first,key,stamp,files,deadline,score,note}=await req.json()
+ const {id,name,code,invite,first,key,stamp,files,materials,deadline,score,note}=await req.json()
  const token=crypto.randomUUID().replaceAll('-','')
  if(action==='score'&&!/^\d{1,5}(\.\d{1,2})?$/.test(String(score)))return json({error:'请输入有效分数'},400)
- const result=await call({id,name,invite,first:first===true,issue:action==='send',key,stamp,files,deadline,score,note:String(note??''),secret:await digest(String(code||'')),newhash:await digest(token)})
+ const result=await call({id,name,invite,first:first===true,issue:action==='send',key,stamp,files,materials,deadline,score,note:String(note??''),secret:await digest(String(code||'')),newhash:await digest(token)})
  if(result.error)return json(result,403)
  if(action==='send'&&result.issued)result.editCode=token
  if(action==='image'&&result.ok)return image(await api(bucket+'/'+key,undefined,'GET'))
@@ -58,5 +58,3 @@ Deno.serve(async req=>{
  return json(result)
  }catch{return json({error:'请求失败，请刷新检查记录'},400)}
 })
-
-

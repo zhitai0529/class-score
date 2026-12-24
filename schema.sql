@@ -15,17 +15,18 @@ create table score.limits(k text primary key,n int,until timestamptz);
 create table score.audit(at timestamptz default now(),actor text,event text);
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 select b,b,false,1048576,array['image/jpeg'] from unnest(array['score-proof','score-probe']) b;
-create view score.records as select id,name,case when cardinality(files)>0 then array_to_json(files)::text end files,stamp,submitted,score,note,returned,history::text from score.people;
+alter table score.people add column materials jsonb not null default '{}';
+create or replace view score.records as select id,name,case when cardinality(files)>0 then array_to_json(files)::text end files,stamp,submitted,score,note,returned,history::text,materials from score.people;
 alter table score.settings add column invite text not null default replace(gen_random_uuid()::text,'-','');
 alter table score.staged add column session_hash text;
 alter table score.people alter column student_hash drop not null;
 update score.people set student_hash=null where stamp is null;
 delete from score.sessions where not admin;
 create or replace function public.score_api(p jsonb) returns jsonb
-language plpgsql security definer set search_path=score,pg_catalog as $$
+language plpgsql security definer set search_path=score,pg_catalog as $
 declare
  a text:=p->>'action'; who text:=p->>'id'; s sessions; r people; cfg settings;
- info jsonb; cnt int; paths text[]; ev text; keyname text:=p->>'key';
+ details jsonb; info jsonb; cnt int; paths text[]; ev text; keyname text:=p->>'key';
 begin
  select * into cfg from settings;
  info:=jsonb_build_object('deadline',cfg.deadline,'demo',cfg.demo,'serverTime',floor(extract(epoch from clock_timestamp())*1000));
@@ -88,6 +89,17 @@ begin
  paths:=array(select jsonb_array_elements_text(p->'files'));
  if cardinality(paths) not between 1 and 50 or cardinality(paths)<>(select count(distinct x) from unnest(paths)x)
  or exists(select from unnest(paths)x where not(x=any(r.files)) and not exists(select from staged join storage.objects on name=path and bucket_id='score-proof' where path=x and staged.id=who and staged.session_hash=s.hash and created>now()-interval '30 minutes')) then return '{"error":"图片无效或已过期，请重新上传"}';end if;
+ if jsonb_typeof(coalesce(p->'materials','{}'::jsonb))<>'object' then return '{"error":"材料类型无效"}';end if;
+ -- Preserve annotations on retained files, including requests from older clients.
+ select coalesce(jsonb_object_agg(k,meta),'{}'::jsonb) into details from (
+   select k,case when k=any(r.files) then r.materials->k else p->'materials'->k end meta from unnest(paths) k
+ ) entries where meta is not null;
+ if exists(select from jsonb_each(details) where not coalesce(
+   (value->>'kind'='extra' and value->>'parent'=any(paths) and not (details ? (value->>'parent'))
+      and value=jsonb_build_object('kind','extra','parent',value->>'parent'))
+   or (value->>'kind'='team' and length(trim(value->>'team')) between 1 and 40 and length(trim(value->>'role')) between 1 and 30
+      and value=jsonb_build_object('kind','team','team',value->>'team','role',value->>'role')),false))
+ then return '{"error":"请为补充截图关联同一活动的个人证明，并填全团队信息"}';end if;
  if r.files=paths then return '{"error":"请先修改材料"}';end if;
  delete from staged where path=any(paths) and id=who;
  insert into staged(path,id,created) select x,who,now()-interval '1 hour' from unnest(r.files)x where not(x=any(paths));
@@ -96,13 +108,13 @@ begin
  update people set student_hash=p->>'newhash' where id=who;
  delete from sessions where id=who and not admin and hash<>s.hash;
  end if;
- update people set files=paths,stamp=gen_random_uuid(),submitted=now(),score=null,note='',returned=false where id=who;
+ update people set materials=details,files=paths,stamp=gen_random_uuid(),submitted=now(),score=null,note='',returned=false where id=who;
  ev:='提交 '||cardinality(paths)||' 张';
  else return '{"error":"无权执行该操作"}';end if;
  end if;
  update people set history=history||jsonb_build_array(jsonb_build_object('at',now(),'event',ev)) where id=who;
  return jsonb_build_object('ok',true,'issued',a='send' and r.stamp is null);
-end $$;
+end $;
 revoke all on function public.score_api(jsonb) from public,anon,authenticated;
 grant execute on function public.score_api(jsonb) to service_role;
 create function public.score_gc(done text[]) returns text[] language plpgsql security definer set search_path=score,pg_catalog as $$

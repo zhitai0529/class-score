@@ -2,11 +2,19 @@ const { JSDOM } = require("jsdom"),
   assert = require("node:assert/strict"),
   fs = require("node:fs");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(test) {
+  for (let i = 0; i < 150; i++) {
+    if (test()) return;
+    await wait(50);
+  }
+  throw Error("Timed out waiting for UI");
+}
 const script = fs.readFileSync("docs/app.js", "utf8");
 const name = "模拟学生",
   id = "00000000099",
   code = "a".repeat(32);
-let lastLogin,
+let sent,
+  lastLogin,
   scroll,
   uploads = 0;
 async function page(saved, admin = false, existing = 0) {
@@ -55,7 +63,10 @@ async function page(saved, admin = false, existing = 0) {
           : null,
       };
     if (a === "upload") result.key = "img" + ++uploads;
-    if (a === "send") result.editCode = code;
+    if (a === "send") {
+      sent = JSON.parse(opts.body);
+      result.editCode = code;
+    }
     return Response.json(result);
   };
   w.eval(script);
@@ -65,7 +76,7 @@ async function page(saved, admin = false, existing = 0) {
     $("[name=id]").value = id;
     $("[name=name]").value = name;
     $("form").requestSubmit();
-    await wait(650);
+    await until(() => $("input[type=file]"));
   }
   return { w, $, login };
 }
@@ -90,7 +101,7 @@ async function page(saved, admin = false, existing = 0) {
   $("#proof-1 .photo").click();
   await wait(50);
   $("form").requestSubmit();
-  await wait(650);
+  await until(() => w.localStorage.length > 0 && !$("button").disabled);
   assert.equal(uploads, 2);
   assert.equal($("code").textContent, code);
   const cached = w.localStorage.getItem("class-score:student:v1");
@@ -132,7 +143,7 @@ async function page(saved, admin = false, existing = 0) {
     await wait(1);
   }
   many.$("form").requestSubmit();
-  await wait(900);
+  await until(() => many.$("code"));
   assert.equal(uploads, 52);
   assert.equal(many.$("code").textContent, code);
   many.w.close();
@@ -145,6 +156,41 @@ async function page(saved, admin = false, existing = 0) {
   assert.equal(partial.$("input[type=file]"), null);
   partial.w.close();
   console.log("PASS: 12+38 images, reject 51, existing 49 + 1");
+  const mixed = await page();
+  await mixed.login();
+  await batch(mixed, 3);
+  mixed.$("#proof-0 .types button:nth-child(2)").click();
+  await wait(60);
+  mixed.$("form").requestSubmit();
+  await wait(60);
+  assert.equal(scroll, "proof-0");
+  const selector = mixed.$("#proof-0 select");
+  selector.selectedIndex = 2;
+  selector.dispatchEvent(new mixed.w.Event("change", { bubbles: true }));
+  await wait(60);
+  mixed.$("#proof-1 .types button:nth-child(3)").click();
+  await wait(60);
+  assert.equal(mixed.$("#proof-0 select").options.length, 2);
+  for (const el of mixed.w.document.querySelectorAll(
+    "#proof-1 .relation input",
+  )) {
+    Object.getOwnPropertyDescriptor(
+      mixed.w.HTMLInputElement.prototype,
+      "value",
+    ).set.call(el, "模拟");
+    el.dispatchEvent(new mixed.w.Event("input", { bubbles: true }));
+    await wait(30);
+  }
+  for (const n of [1, 2]) {
+    mixed.$("#proof-" + n + " .photo").click();
+    await wait(40);
+  }
+  mixed.$("form").requestSubmit();
+  await until(() => mixed.$("code"));
+  assert.equal(sent.materials[sent.files[0]].parent, sent.files[2]);
+  assert.equal(sent.materials[sent.files[1]].kind, "team");
+  mixed.w.close();
+  console.log("PASS: supplementary first, team, later personal proof");
   let manager = await page(cached, true);
   assert(manager.$("[name=code]").required);
   assert(!manager.$(".device"));

@@ -41,8 +41,24 @@ function Proof({ file, small = false }) {
     </>
   );
 }
+function label(meta, keys) {
+  if (meta?.kind === "extra")
+    return "补充截图 · 关联第 " + (keys.indexOf(meta.parent) + 1) + " 张";
+  if (meta?.kind === "team")
+    return "团队证明 · " + meta.team + " · " + meta.role;
+  return "个人证明";
+}
 function Gallery({ row }) {
   const [show, S] = useState(false);
+  const keys: string[] = JSON.parse(row.files),
+    meta = row.materials || {};
+  const groups = keys
+    .filter((k) => meta[k]?.kind !== "extra")
+    .map((k) =>
+      [k, ...keys.filter((t) => meta[t]?.parent === k)].sort(
+        (a, b) => keys.indexOf(a) - keys.indexOf(b),
+      ),
+    );
   return (
     <>
       <button onClick={() => S(!show)}>
@@ -50,8 +66,17 @@ function Gallery({ row }) {
       </button>
       {show && (
         <div>
-          {JSON.parse(row.files).map((file) => (
-            <Proof key={file} file={file} small />
+          {groups.map((group) => (
+            <div className="bundle" key={group[0]}>
+              {group.map((file) => (
+                <div key={file}>
+                  <small>
+                    第 {keys.indexOf(file) + 1} 张 · {label(meta[file], keys)}
+                  </small>
+                  <Proof file={file} small />
+                </div>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -76,6 +101,10 @@ import {
 } from "lucide-react";
 const MAX_IMAGES = 50;
 type Pic = {
+  kind?: "personal" | "extra" | "team";
+  parent?: string;
+  team?: string;
+  role?: string;
   src: string;
   width: number;
   height: number;
@@ -93,19 +122,21 @@ async function jpeg(p: Pic) {
   c.height = m.height * s;
   const ctx = c.getContext("2d")!;
   ctx.drawImage(m, 0, 0, c.width, c.height);
-  ctx.strokeStyle = "#ff1628";
-  ctx.lineWidth = Math.max(2, c.width * 0.005);
-  ctx.beginPath();
-  ctx.ellipse(
-    p.x! * c.width,
-    p.y! * c.height,
-    p.r * c.width,
-    p.r * c.width * 0.5,
-    0,
-    0,
-    7,
-  );
-  ctx.stroke();
+  if (p.kind !== "extra") {
+    ctx.strokeStyle = "#ff1628";
+    ctx.lineWidth = Math.max(2, c.width * 0.005);
+    ctx.beginPath();
+    ctx.ellipse(
+      p.x! * c.width,
+      p.y! * c.height,
+      p.r * c.width,
+      p.r * c.width * 0.5,
+      0,
+      0,
+      7,
+    );
+    ctx.stroke();
+  }
   for (const q of [0.87, 0.76, 0.66, 0.56, 0.45, 0.32]) {
     const result = await new Promise<Blob>((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject()), "image/jpeg", q),
@@ -165,6 +196,30 @@ export default function Portal({ admin }: { admin: boolean }) {
           : "已评分";
   const rows = data.rows || [],
     closed = data.deadline && now >= Date.parse(data.deadline);
+  const choices = [...keep, ...pics.map((p) => p.src)]
+    .map((key, i) => ({
+      key,
+      n: i + 1,
+      kind:
+        i < keep.length
+          ? row?.materials?.[key]?.kind
+          : pics[i - keep.length].kind,
+    }))
+    .filter((x) => !x.kind || x.kind === "personal");
+  function problem(p: Pic) {
+    if (p.kind === "extra")
+      return choices.some((x) => x.key === p.parent)
+        ? ""
+        : "请选择同一活动的姓名页";
+    if (p.kind === "team")
+      return p.x == null
+        ? "请圈出团队名称"
+        : !p.team?.trim() || !p.role?.trim()
+          ? "请填写团队名称和本人身份"
+          : "";
+    return p.x == null ? "请圈出本人姓名" : "";
+  }
+  const errors = pics.map(problem);
   async function load(action = admin ? "list" : "mine") {
     const v = await api(action);
     N(v.serverTime);
@@ -225,7 +280,7 @@ export default function Portal({ admin }: { admin: boolean }) {
       } else if (action === "send") {
         if (closed) throw Error("已截止");
         if (!total) throw Error("请先添加证明图片");
-        const unmarked = pics.findIndex((p) => p.x == null);
+        const unmarked = errors.findIndex(Boolean);
         if (unmarked >= 0) {
           Missing(true);
           requestAnimationFrame(() =>
@@ -241,7 +296,22 @@ export default function Portal({ admin }: { admin: boolean }) {
           M("正在上传 " + (i + 1) + " / " + pics.length);
           files.push((await api("upload", { stamp }, await jpeg(p))).key);
         }
-        const result = await api("send", { stamp, files });
+        const materials = {};
+        pics.forEach((p, i) => {
+          const key = files[keep.length + i];
+          if (p.kind === "extra")
+            materials[key] = {
+              kind: "extra",
+              parent: files[choices.find((x) => x.key === p.parent)!.n - 1],
+            };
+          if (p.kind === "team")
+            materials[key] = {
+              kind: "team",
+              team: p.team.trim(),
+              role: p.role.trim(),
+            };
+        });
+        const result = await api("send", { stamp, files, materials });
         if (result.editCode) {
           setReceipt(result.editCode);
           SaveFailed(false);
@@ -392,7 +462,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                   ))}
                 </nav>
                 <p className="tip">
-                  每张图都要圈名。选好图片后，在图片上点一下自己的姓名，就会出现红圈。
+                  个人证明点姓名加红圈。同一活动一张图截不完时，无姓名的那张选“补充截图”。团队奖状请圈队名。
                 </p>
               </>
             )}
@@ -667,8 +737,7 @@ export default function Portal({ admin }: { admin: boolean }) {
               </h2>
               {!closed && (
                 <p className="tip">
-                  <span>◎</span> 在每张图上点一下「{row.name}
-                  」加红圈。点错了可重新点。
+                  同一活动一张图截不完？先把几张图都加进来。有姓名的那张选“个人证明”并点姓名，其余选“补充截图”关联它。
                 </p>
               )}
               {stamp && !closed && (
@@ -676,12 +745,24 @@ export default function Portal({ admin }: { admin: boolean }) {
               )}
               {keep.map((k) => (
                 <div key={k}>
+                  <p>
+                    第 {keep.indexOf(k) + 1} 张 ·{" "}
+                    {label(row.materials?.[k], keep)}
+                  </p>
                   <Proof file={k} />
                   {!closed && (
                     <button
                       disabled={busy}
                       type="button"
-                      onClick={() => K(keep.filter((t) => t !== k))}
+                      onClick={() => {
+                        if (
+                          keep.some((t) => row.materials?.[t]?.parent === k)
+                        ) {
+                          M("请先移除关联的补充截图，再移除姓名页");
+                          return;
+                        }
+                        K(keep.filter((t) => t !== k));
+                      }}
                     >
                       移除这张
                     </button>
@@ -693,24 +774,113 @@ export default function Portal({ admin }: { admin: boolean }) {
                   <div
                     key={p.src}
                     id={"proof-" + i}
-                    className={"proof " + (p.x == null ? "pending" : "marked")}
+                    className={"proof " + (errors[i] ? "pending" : "marked")}
                   >
+                    <div className="types">
+                      {[
+                        ["personal", "个人证明"],
+                        ["extra", "补充截图"],
+                        ["team", "团队证明"],
+                      ].map(([kind, name]) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          disabled={busy}
+                          aria-pressed={(p.kind || "personal") === kind}
+                          onClick={() => {
+                            if ((p.kind || "personal") !== kind)
+                              editPicture(i, {
+                                kind: kind as Pic["kind"],
+                                parent: "",
+                                x: undefined,
+                                y: undefined,
+                              });
+                          }}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
                     <div
                       className="hint"
-                      role={missing && p.x == null ? "alert" : undefined}
+                      role={missing && errors[i] ? "alert" : undefined}
                     >
                       第 {keep.length + i + 1} 张 ·{" "}
-                      {p.x == null ? "未圈名" : "已圈名"}
+                      {errors[i] ||
+                        (p.kind === "extra"
+                          ? "已关联"
+                          : p.kind === "team"
+                            ? "已圈队名"
+                            : "已圈名")}
                       <span>
-                        {p.x == null
-                          ? "请点下方图片里的「" + row.name + "」"
-                          : "点图片可移动红圈"}
+                        {p.kind === "extra"
+                          ? "仅限同一活动截不完的部分。本张不用圈名。"
+                          : p.kind === "team"
+                            ? "奖状只写队名时，点图中的团队名称加圈。"
+                            : p.x == null
+                              ? "请点下方图片里的「" + row.name + "」"
+                              : "点图片可移动红圈"}
                       </span>
                     </div>
+                    {p.kind === "extra" && (
+                      <label className="relation">
+                        关联同一活动的个人证明
+                        <select
+                          disabled={busy}
+                          value={errors[i] ? "" : p.parent}
+                          onChange={(e) =>
+                            editPicture(i, { parent: e.target.value })
+                          }
+                        >
+                          <option value="">请选择有本人姓名的那一张</option>
+                          {choices.map((x) => (
+                            <option key={x.key} value={x.key}>
+                              第 {x.n} 张 ·{" "}
+                              {x.n <= keep.length
+                                ? "已交"
+                                : pics[x.n - keep.length - 1].x == null
+                                  ? "待圈名"
+                                  : "已圈名"}
+                            </option>
+                          ))}
+                        </select>
+                        {!choices.length && (
+                          <small>请先在下方添加有本人姓名的截图。</small>
+                        )}
+                      </label>
+                    )}
+                    {p.kind === "team" && (
+                      <div className="grid relation">
+                        <label>
+                          团队名称
+                          <input
+                            disabled={busy}
+                            maxLength={40}
+                            placeholder="按奖状填写"
+                            value={p.team || ""}
+                            onChange={(e) =>
+                              editPicture(i, { team: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          本人身份
+                          <input
+                            disabled={busy}
+                            maxLength={30}
+                            placeholder="如队员、队长"
+                            value={p.role || ""}
+                            onChange={(e) =>
+                              editPicture(i, { role: e.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
                     <div
                       className="photo"
                       onClick={(e) => {
-                        if (busy) return;
+                        if (busy || p.kind === "extra") return;
                         const b = e.currentTarget.getBoundingClientRect();
                         editPicture(i, {
                           x: (e.clientX - b.left) / b.width,
@@ -723,7 +893,13 @@ export default function Portal({ admin }: { admin: boolean }) {
                         decoding="async"
                         style={{ aspectRatio: p.width + "/" + p.height }}
                         src={p.src}
-                        alt="点姓名画圈"
+                        alt={
+                          p.kind === "extra"
+                            ? "补充截图"
+                            : p.kind === "team"
+                              ? "点队名画圈"
+                              : "点姓名画圈"
+                        }
                       />
                       {p.x != null && (
                         <div
@@ -737,6 +913,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                     </div>
                     <button
                       type="button"
+                      hidden={p.kind === "extra"}
                       disabled={busy || p.x == null}
                       onClick={() =>
                         editPicture(i, { r: Math.max(0.02, p.r - 0.02) })
@@ -747,6 +924,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                     </button>
                     <button
                       type="button"
+                      hidden={p.kind === "extra"}
                       disabled={busy || p.x == null}
                       onClick={() =>
                         editPicture(i, { r: Math.min(0.45, p.r + 0.02) })
@@ -842,13 +1020,11 @@ export default function Portal({ admin }: { admin: boolean }) {
                 </label>
               )}
             </article>
-            {!closed && missing && pics.some((p) => p.x == null) && (
+            {!closed && missing && errors.some(Boolean) && (
               <p className="tip" role="alert">
-                第{" "}
-                {pics
-                  .flatMap((p, i) => (p.x == null ? [keep.length + i + 1] : []))
-                  .join("、")}{" "}
-                张还没圈名。请逐张点选图片中的「{row.name}」后再提交。
+                第 {errors.findIndex(Boolean) + keep.length + 1} 张：
+                {errors.find(Boolean)}。还有 {errors.filter(Boolean).length}{" "}
+                张待完善。
               </p>
             )}
             {!closed && (
