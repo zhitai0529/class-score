@@ -7,7 +7,7 @@ export function restoreSession(value: string) {
 }
 export async function api(action: string, data: any = {}, file?: Blob) {
   // Bound startup reads, including response decoding. Never replay a write.
-  if (action !== "mine" && action !== "info")
+  if (action !== "mine" && action !== "info" && action !== "list")
     return request(action, data, file);
   const controller =
     typeof AbortController === "function" ? new AbortController() : undefined;

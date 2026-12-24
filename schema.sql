@@ -47,8 +47,8 @@ begin
  end if;
  delete from sessions where expires<=now();
  insert into sessions values(p->>'newhash',who,a='login',now()+interval '2 hours');
- if a='student' and r.stamp is not null and p->>'remember'='true' then
- update sessions set expires=now()+interval '30 days' where hash=p->>'newhash' and not admin;
+ if (a='login' or (a='student' and r.stamp is not null)) and p->>'remember'='true' then
+ update sessions set expires=now()+interval '30 days' where hash=p->>'newhash' and id=who;
  end if;
  insert into audit(actor,event) values(who,a);
  return info;

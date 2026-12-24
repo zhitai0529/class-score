@@ -163,27 +163,33 @@ export default function Portal({ admin }: { admin: boolean }) {
     [msg, M] = useState(""),
     [q, Q] = useState(""),
     [filter, T] = useState("全部");
-  const [initial] = useState(() => (admin ? "" : savedSession()));
+  const [initial] = useState(() => savedSession());
   const [offline, Offline] = useState(false);
   const [restoring, Restoring] = useState(!!initial);
-  const [saved, Saved] = useState(() => !admin && (remembered() || !!initial));
+  const [saved, Saved] = useState(() => !!initial || (!admin && remembered()));
   const [edit, setEdit] = useState(saved);
-  const [remember, Remember] = useState(true);
+  const [remember, Remember] = useState(!admin);
   const [missing, Missing] = useState(false);
   const [saveFailed, SaveFailed] = useState(false);
-  function storeStudent() {
+  function saveLogin() {
     const ok = persistSession(currentSession());
     Saved(ok);
     SaveFailed(!ok);
   }
   function clearDevice() {
-    if (!confirm("清除后需凭修改码再次进入。已提交的材料会保留，确定继续吗？"))
+    if (
+      !confirm(
+        admin
+          ? "将退出管理端，下次需要重新验证班长身份。确定继续吗？"
+          : "清除后需凭修改码再次进入。已提交的材料会保留，确定继续吗？",
+      )
+    )
       return;
     if (!forget()) {
       M("清除失败，请在浏览器中清除本站数据");
       return;
     }
-    if (data.row) {
+    if (data.row || data.rows) {
       void act("logout");
       return;
     }
@@ -249,13 +255,17 @@ export default function Portal({ admin }: { admin: boolean }) {
       if (initial) {
         restoreSession(initial);
         try {
-          await load("mine");
+          await load();
           return;
         } catch (e) {
           restoreSession("");
           if (/登录失效|会话已失效/.test(e.message)) {
             if (savedSession() === initial) forget();
-            M("登录已失效，请使用修改码重新验证。");
+            M(
+              admin
+                ? "登录已过期，请重新验证班长身份。"
+                : "登录已失效，请使用修改码重新验证。",
+            );
           } else {
             Offline(true);
             return;
@@ -283,7 +293,7 @@ export default function Portal({ admin }: { admin: boolean }) {
         values[key] = value;
       });
       if (action === "logout") {
-        if (!admin && savedSession() === currentSession()) forget();
+        if (savedSession() === currentSession()) forget();
         const closing = api("logout");
         restoreSession("");
         pics.forEach((p) => URL.revokeObjectURL(p.src));
@@ -319,7 +329,7 @@ export default function Portal({ admin }: { admin: boolean }) {
             id: sid,
             name,
             code: typed || auto,
-            remember: !admin && remember,
+            remember,
             first,
             invite,
           });
@@ -330,7 +340,7 @@ export default function Portal({ admin }: { admin: boolean }) {
           }
           throw e;
         }
-        if (!admin && !first && remember) storeStudent();
+        if (!first && remember) saveLogin();
         await load();
       } else if (action === "send") {
         if (closed) throw Error("已截止");
@@ -370,7 +380,7 @@ export default function Portal({ admin }: { admin: boolean }) {
         if (result.editCode) {
           setReceipt(result.editCode);
           SaveFailed(false);
-          if (remember) storeStudent();
+          if (remember) saveLogin();
           window.scrollTo(0, 0);
         }
         M("");
@@ -490,12 +500,12 @@ export default function Portal({ admin }: { admin: boolean }) {
           </article>
         )}
         {saveFailed && (
-          <p className="tip">浏览器未能保存验证信息，请妥善保管修改码。</p>
+          <p className="tip">浏览器未能保存登录状态，下次请重新验证。</p>
         )}
         {saved && (
           <div className="device">
             <span>
-              {row
+              {row || data.rows
                 ? "本浏览器已开启自动登录"
                 : "旧版已记住修改码，请再验证一次"}
             </span>
@@ -592,7 +602,7 @@ export default function Portal({ admin }: { admin: boolean }) {
               )}
               <p>
                 {admin
-                  ? "登录有效期 2 小时，使用后请退出。"
+                  ? "仅在私人设备上开启自动登录。其他能使用这个浏览器的人也可以查看全班材料。"
                   : edit || closed
                     ? saved
                       ? "输入姓名和完整学号即可自动验证。修改码已重置时请填写新码。"
@@ -601,7 +611,17 @@ export default function Portal({ admin }: { admin: boolean }) {
                       ? "首次提交不用填码。提交成功后会生成个人修改码，请截图保存。"
                       : "首次提交请从班群的完整收集链接进入。已提交的同学可选择「查看或修改」。"}
               </p>
-              {!admin && (
+              {admin ? (
+                <label className="remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    disabled={busy}
+                    onChange={(e) => Remember(e.target.checked)}
+                  />
+                  记住此浏览器，30 天内自动登录
+                </label>
+              ) : (
                 <label className="remember">
                   <input
                     type="checkbox"

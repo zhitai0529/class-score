@@ -18,7 +18,7 @@ let mineToken,
   lastLogin,
   scroll,
   uploads = 0;
-async function page(saved, admin = false, existing = 0) {
+async function page(saved, admin = false, existing = 0, adminToken = "") {
   const { window: w } = new JSDOM('<div id="root"></div>', {
     pretendToBeVisual: true,
     runScripts: "outside-only",
@@ -46,9 +46,22 @@ async function page(saved, admin = false, existing = 0) {
   w.URL.createObjectURL = () => crypto.randomUUID();
   w.URL.revokeObjectURL = () => {};
   if (saved) w.localStorage.setItem("class-score:student:v2", saved);
+  if (adminToken) w.localStorage.setItem("class-score:admin:v1", adminToken);
   w.fetch = async (url, opts) => {
     const a = url.split("/").pop();
     const result = { serverTime: Date.now() };
+    if (a === "login") {
+      lastLogin = JSON.parse(opts.body);
+      result.token = "manager-token";
+    }
+    if (a === "list") {
+      if (opts.headers["x-session"] !== "manager-token")
+        return Response.json(
+          { error: "登录失效，请重新验证" },
+          { status: 403 },
+        );
+      result.rows = [];
+    }
     if (a === "student") {
       lastLogin = JSON.parse(opts.body);
       result.token = "ok";
@@ -216,7 +229,35 @@ async function page(saved, admin = false, existing = 0) {
   let manager = await page(cached, true);
   assert(manager.$("[name=code]").required);
   assert(!manager.$(".device"));
+  const box = manager.$("input[type=checkbox]");
+  assert(!box.checked);
+  box.click();
+  await wait(50);
+  manager.$("[name=id]").value = id;
+  manager.$("[name=name]").value = name;
+  manager.$("[name=code]").value = "mock-secret";
+  manager.$("form").requestSubmit();
+  await until(() => manager.$(".device"));
+  assert(lastLogin.remember);
+  const key = "class-score:admin:v1";
+  const adminToken = manager.w.localStorage.getItem(key);
+  assert.equal(adminToken, "manager-token");
   manager.w.close();
+  const auto = await page(cached, true, 0, adminToken);
+  await until(() => auto.$(".device"));
+  assert(!auto.$("[name=code]"));
+  auto.$("header button").click();
+  await until(() => auto.$("[name=code]"));
+  assert.equal(auto.w.localStorage.getItem(key), null);
+  assert.equal(auto.w.localStorage.getItem("class-score:student:v2"), cached);
+  auto.w.close();
+  const invalid = await page(cached, true, 0, "expired");
+  await until(() => invalid.$("[name=code]"));
+  assert.equal(invalid.w.localStorage.getItem(key), null);
+  invalid.w.close();
+  console.log(
+    "PASS admin opt-in, auto login, logout, expiry, student separation",
+  );
   console.log(
     "PASS: missed image #2, scroll, block upload, save code, same browser, forget, new browser, admin isolation",
   );

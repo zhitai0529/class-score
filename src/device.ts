@@ -1,5 +1,8 @@
-// Keep one student on this browser. The server still validates every login.
-const sessionSlot = "class-score:student:v2";
+// Keep administrator sessions separate from student and legacy credentials.
+const adminPage = location.pathname.includes("/admin/");
+const sessionSlot = adminPage
+  ? "class-score:admin:v1"
+  : "class-score:student:v2";
 export function savedSession() {
   try {
     return localStorage.getItem(sessionSlot) || "";
@@ -11,7 +14,7 @@ export function persistSession(token: string) {
   try {
     if (!token) return false;
     localStorage.setItem(sessionSlot, token);
-    localStorage.removeItem(slot);
+    if (!adminPage) localStorage.removeItem(slot);
     return savedSession() === token;
   } catch {
     return false;
@@ -44,9 +47,9 @@ export function remembered() {
 }
 export function forget() {
   try {
-    localStorage.removeItem(slot);
+    if (!adminPage) localStorage.removeItem(slot);
     localStorage.removeItem(sessionSlot);
-    return !localStorage.getItem(slot) && !savedSession();
+    return (adminPage || !localStorage.getItem(slot)) && !savedSession();
   } catch {
     return false;
   }
