@@ -2,13 +2,12 @@
 <main><section><h1>模拟图片测试</h1><p>仅生成测试图，不读取相册或班级资料。</p></section>
 <article><canvas width="320" height="140" style="width:100%"></canvas><p>上传至私有空间，比对回传图片后自动删除。</p><button class="primary">开始测试</button><p id="result" role="status"></p></article></main>
 <script>
-const c=document.querySelector('canvas'),g=c.getContext('2d'),b=document.querySelector('button');
-g.fillStyle='#edf4ff';g.fillRect(0,0,320,140);g.fillStyle='#245ecb';g.font='bold 24px sans-serif';g.fillText('模拟证明 · 测试同学',45,80);g.strokeStyle='red';g.lineWidth=3;g.beginPath();g.ellipse(212,72,62,26,0,0,7);g.stroke()
-b.onclick=async()=>{b.disabled=true;result.textContent='正在测试…'
-try{let blob=await new Promise(r=>c.toBlob(r,'image/jpeg')),t=performance.now()
+const b=document.querySelector('button');document.querySelector('canvas').outerHTML='<img width=100% src=sample.jpg alt=模拟证明>';b.onclick=async()=>{b.disabled=true;result.textContent='正在测试…'
+try{let blob=await (await fetch('sample.jpg')).blob(),t=performance.now()
 let r=await fetch('https://qzewsffiztsdpgqajwyy.supabase.co/functions/v1/class-score/test',{method:'POST',body:blob})
 let a=new Uint8Array(await blob.arrayBuffer()),d=new Uint8Array(await r.arrayBuffer())
 if(!r.ok||a.length!==d.length||!a.every((v,i)=>v===d[i]))throw Error()
 result.textContent='上传、下载、比对和删除成功 · '+((performance.now()-t)/1000).toFixed(2)+' 秒'
 }catch{result.textContent='测试未通过，请稍后重试'}finally{b.disabled=false}}
 </script></html>
+
