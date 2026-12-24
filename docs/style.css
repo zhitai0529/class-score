@@ -442,3 +442,58 @@ output {
     display: none;
   }
 }
+
+.device,
+.remember,
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.device {
+  justify-content: space-between;
+  color: #405b82;
+  margin-top: 10px;
+}
+.remember {
+  margin: 14px 0;
+}
+.remember input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #245fd7;
+}
+.proof {
+  scroll-margin-top: 18px;
+  margin: 18px 0;
+  border-radius: 13px;
+  overflow: hidden;
+  border: 2px solid #cedde9;
+}
+.proof.pending {
+  border-color: #df5036;
+}
+.hint {
+  background: #edf8f3;
+  color: #126444;
+  padding: 11px;
+  font-weight: 700;
+}
+.hint span {
+  font-weight: 500;
+}
+.pending .hint {
+  background: #fff0e9;
+  color: #a72c14;
+}
+.pending .hint[role="alert"] {
+  background: #b7331c;
+  color: white;
+}
+.pending .hint span:before {
+  content: "↓ ";
+  font-weight: bold;
+}

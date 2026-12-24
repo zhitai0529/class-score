@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "python -m unittest discover -s tests",
+    "test": "npm run build && node tests/portal.cjs && python -m unittest discover -s tests",
     "build": "esbuild src/portal.tsx --bundle --minify --jsx=automatic --outfile=docs/app.js --target=es2020"
   },
   "repository": {
@@ -26,5 +26,8 @@
     "prettier": "^3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
   }
 }

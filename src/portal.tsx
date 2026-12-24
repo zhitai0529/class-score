@@ -1,3 +1,4 @@
+import { remembered, saveCode, readCode, forget } from "./device";
 import { api } from "./api";
 import { createRoot } from "react-dom/client";
 function Proof({ file, small = false }) {
@@ -108,7 +109,27 @@ export default function Portal({ admin }: { admin: boolean }) {
     [msg, M] = useState(""),
     [q, Q] = useState(""),
     [filter, T] = useState("全部");
-  const [edit, setEdit] = useState(false);
+  const [saved, Saved] = useState(() => !admin && remembered());
+  const [edit, setEdit] = useState(saved);
+  const [remember, Remember] = useState(true);
+  const [missing, Missing] = useState(false);
+  const [saveFailed, SaveFailed] = useState(false);
+  async function storeStudent(id, name, code) {
+    const ok = await saveCode(id, name, code);
+    Saved(ok);
+    SaveFailed(!ok);
+  }
+  function clearDevice() {
+    if (!confirm("清除后需凭修改码再次进入。已提交的材料会保留，确定继续吗？"))
+      return;
+    if (!forget()) {
+      M("清除失败，请在浏览器中清除本站数据");
+      return;
+    }
+    Saved(false);
+    Remember(false);
+    M("已忘记此设备");
+  }
   const [receipt, setReceipt] = useState("");
   const invite = location.hash.slice(1).split(/[?&]/)[0];
   const [now, N] = useState(0);
@@ -160,18 +181,43 @@ export default function Portal({ admin }: { admin: boolean }) {
         return;
       }
       if (action === "student" || action === "login") {
-        await api(action, {
-          ...values,
-          name: String(values.name).trim(),
-          code: String(values.code || "").trim(),
-          first: !admin && !edit && !closed,
-          invite,
-        });
+        const name = String(values.name).trim(),
+          sid = String(values.id).trim();
+        const typed = String(values.code || "").trim();
+        const auto = !admin && !typed && saved ? await readCode(sid, name) : "";
+        const first = !admin && !edit && !closed && !auto;
+        if (!first && !typed && !auto)
+          throw Error("未找到匹配记录，请核对姓名和学号，或输入修改码。");
+        try {
+          await api(action, {
+            id: sid,
+            name,
+            code: typed || auto,
+            first,
+            invite,
+          });
+        } catch (e) {
+          if (auto && e.message.includes("凭证")) {
+            setEdit(true);
+            throw Error("本机保存的修改码已失效，请输入最新修改码。");
+          }
+          throw e;
+        }
+        if (!admin && typed && remember) await storeStudent(sid, name, typed);
         await load();
       } else if (action === "send") {
         if (closed) throw Error("已截止");
-        if (!total || pics.some((p) => p.x == null))
-          throw Error("请上传图片并逐张点选姓名");
+        if (!total) throw Error("请先添加证明图片");
+        const unmarked = pics.findIndex((p) => p.x == null);
+        if (unmarked >= 0) {
+          Missing(true);
+          requestAnimationFrame(() =>
+            document
+              .getElementById("proof-" + unmarked)
+              ?.scrollIntoView({ block: "start", behavior: "smooth" }),
+          );
+          return;
+        }
         if (stamp && !confirm("更新后将重新审核，是否继续？")) return;
         const files = [...keep];
         for (const [i, p] of pics.entries()) {
@@ -181,13 +227,16 @@ export default function Portal({ admin }: { admin: boolean }) {
         const result = await api("send", { stamp, files });
         if (result.editCode) {
           setReceipt(result.editCode);
+          SaveFailed(false);
+          if (remember) await storeStudent(row.id, row.name, result.editCode);
           window.scrollTo(0, 0);
         }
         M("");
         pics.forEach((p) => URL.revokeObjectURL(p.image.src));
         P([]);
+        Missing(false);
         await load();
-        if (!result.editCode) M("提交成功，仍可凭原修改码查看和补交");
+        if (!result.editCode) M("提交成功，修改码保持不变");
       } else {
         const res = await api(action, { ...values, id });
         if (action === "renew")
@@ -256,7 +305,12 @@ export default function Portal({ admin }: { admin: boolean }) {
               提交成功，请保存修改码
             </h2>
             <code style={{ userSelect: "all" }}>{receipt}</code>
-            <p>请截图或复制保存。再次查看、补交或修改都需要此码，请勿转发。</p>
+            <p>
+              {saved
+                ? "本浏览器已记住你，下次只需填写姓名和学号。"
+                : "本次未记住设备。"}
+              请截图或复制保存，换设备、换浏览器或清除缓存后需要此码。
+            </p>
             <button
               type="button"
               className="primary"
@@ -272,6 +326,17 @@ export default function Portal({ admin }: { admin: boolean }) {
               复制修改码
             </button>
           </article>
+        )}
+        {saveFailed && (
+          <p className="tip">浏览器未能保存验证信息，请妥善保管修改码。</p>
+        )}
+        {saved && (
+          <div className="device">
+            <span>已记住此浏览器</span>
+            <button type="button" disabled={busy} onClick={clearDevice}>
+              忘记此设备
+            </button>
+          </div>
         )}
         {msg && (
           <output role="status" onClick={() => M("")}>
@@ -310,7 +375,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                   ))}
                 </nav>
                 <p className="tip">
-                  每张证明都必须圈出自己的姓名。上传后点姓名即可加红圈。
+                  每张图都要圈名。选好图片后，在图片上点一下自己的姓名，就会出现红圈。
                 </p>
               </>
             )}
@@ -339,16 +404,22 @@ export default function Portal({ admin }: { admin: boolean }) {
               </div>
               {(admin || edit || closed) && (
                 <label>
-                  {admin ? "管理凭证" : "个人修改码"}
+                  {admin
+                    ? "管理凭证"
+                    : saved
+                      ? "个人修改码（本机可留空）"
+                      : "个人修改码"}
                   <input
-                    required
+                    required={admin || !saved}
                     type="password"
                     name="code"
                     autoComplete="off"
                     placeholder={
                       admin
                         ? "请输入独立管理凭证"
-                        : "请输入首次提交后生成的修改码"
+                        : saved
+                          ? "留空自动使用本机记录"
+                          : "请输入首次提交后生成的修改码"
                     }
                   />
                 </label>
@@ -357,11 +428,27 @@ export default function Portal({ admin }: { admin: boolean }) {
                 {admin
                   ? "登录有效期 2 小时，使用后请退出。"
                   : edit || closed
-                    ? "凭修改码查看审核结果或补交。遗失请联系班长核实身份后重置。"
+                    ? saved
+                      ? "输入姓名和完整学号即可自动验证。修改码已重置时请填写新码。"
+                      : "换设备或首次使用此浏览器，请输入修改码。遗失请联系班长重置。"
                     : invite
                       ? "首次提交不用填码。提交成功后会生成个人修改码，请截图保存。"
                       : "首次提交请从班群的完整收集链接进入。已提交的同学可选择「查看或修改」。"}
               </p>
+              {!admin && (
+                <label className="remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    disabled={busy}
+                    onChange={(e) => {
+                      if (!e.target.checked && saved) clearDevice();
+                      else Remember(e.target.checked);
+                    }}
+                  />
+                  记住此浏览器（共用设备请取消）
+                </label>
+              )}
               <button
                 className="primary"
                 disabled={
@@ -560,7 +647,8 @@ export default function Portal({ admin }: { admin: boolean }) {
               </h2>
               {!closed && (
                 <p className="tip">
-                  <span>◎</span> 请在每张图上点一下自己的姓名，自动加红圈。
+                  <span>◎</span> 在每张图上点一下「{row.name}
+                  」加红圈。点错了可重新点。
                 </p>
               )}
               {stamp && !closed && (
@@ -582,10 +670,27 @@ export default function Portal({ admin }: { admin: boolean }) {
               ))}
               {!closed &&
                 pics.map((p, i) => (
-                  <div key={p.image.src}>
+                  <div
+                    key={p.image.src}
+                    id={"proof-" + i}
+                    className={"proof " + (p.x == null ? "pending" : "marked")}
+                  >
+                    <div
+                      className="hint"
+                      role={missing && p.x == null ? "alert" : undefined}
+                    >
+                      第 {keep.length + i + 1} 张 ·{" "}
+                      {p.x == null ? "未圈名" : "已圈名"}
+                      <span>
+                        {p.x == null
+                          ? "请点下方图片里的「" + row.name + "」"
+                          : "点图片可移动红圈"}
+                      </span>
+                    </div>
                     <div
                       className="photo"
                       onClick={(e) => {
+                        if (busy) return;
                         const b = e.currentTarget.getBoundingClientRect();
                         editPicture(i, {
                           x: (e.clientX - b.left) / b.width,
@@ -606,14 +711,20 @@ export default function Portal({ admin }: { admin: boolean }) {
                     </div>
                     <button
                       type="button"
-                      onClick={() => editPicture(i, { r: Math.max(0.02, p.r - 0.02) })}
+                      disabled={busy || p.x == null}
+                      onClick={() =>
+                        editPicture(i, { r: Math.max(0.02, p.r - 0.02) })
+                      }
                     >
                       <Minus size={16} />
                       缩小圈
                     </button>
                     <button
                       type="button"
-                      onClick={() => editPicture(i, { r: Math.min(0.45, p.r + 0.02) })}
+                      disabled={busy || p.x == null}
+                      onClick={() =>
+                        editPicture(i, { r: Math.min(0.45, p.r + 0.02) })
+                      }
                     >
                       <Plus size={16} />
                       放大圈
@@ -688,6 +799,15 @@ export default function Portal({ admin }: { admin: boolean }) {
                 </label>
               )}
             </article>
+            {!closed && missing && pics.some((p) => p.x == null) && (
+              <p className="tip" role="alert">
+                第{" "}
+                {pics
+                  .flatMap((p, i) => (p.x == null ? [keep.length + i + 1] : []))
+                  .join("、")}{" "}
+                张还没圈名。请逐张点选图片中的「{row.name}」后再提交。
+              </p>
+            )}
             {!closed && (
               <button disabled={busy} className="primary">
                 {busy ? "处理中…" : stamp ? "保存并重新提交" : "提交材料"}{" "}
@@ -695,8 +815,7 @@ export default function Portal({ admin }: { admin: boolean }) {
               </button>
             )}
             <footer>
-              <LockKeyhole size={14} />{" "}
-              仅本人凭码和班长可查看，请勿上传无关个人信息
+              <LockKeyhole size={14} /> 仅本人和班长可查看，请勿上传无关个人信息
             </footer>
           </form>
         )}
@@ -708,4 +827,3 @@ export default function Portal({ admin }: { admin: boolean }) {
 createRoot(document.getElementById("root")!).render(
   <Portal admin={location.pathname.includes("/admin/")} />,
 );
-
