@@ -1,4 +1,22 @@
 // Keep one student on this browser. The server still validates every login.
+const sessionSlot = "class-score:student:v2";
+export function savedSession() {
+  try {
+    return localStorage.getItem(sessionSlot) || "";
+  } catch {
+    return "";
+  }
+}
+export function persistSession(token: string) {
+  try {
+    if (!token) return false;
+    localStorage.setItem(sessionSlot, token);
+    localStorage.removeItem(slot);
+    return savedSession() === token;
+  } catch {
+    return false;
+  }
+}
 const slot = "class-score:student:v1";
 const bytes = new TextEncoder();
 async function deviceKey(id: string, name: string, salt: Uint8Array) {
@@ -27,24 +45,8 @@ export function remembered() {
 export function forget() {
   try {
     localStorage.removeItem(slot);
-    return !localStorage.getItem(slot);
-  } catch {
-    return false;
-  }
-}
-export async function saveCode(id: string, name: string, code: string) {
-  try {
-    const salt = crypto.getRandomValues(new Uint8Array(16)),
-      iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await deviceKey(id, name, salt);
-    const cipher = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv },
-      key,
-      bytes.encode(code),
-    );
-    const value = JSON.stringify([...salt, ...iv, ...new Uint8Array(cipher)]);
-    localStorage.setItem(slot, value);
-    return localStorage.getItem(slot) === value;
+    localStorage.removeItem(sessionSlot);
+    return !localStorage.getItem(slot) && !savedSession();
   } catch {
     return false;
   }

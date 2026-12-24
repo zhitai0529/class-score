@@ -13,7 +13,8 @@ const script = fs.readFileSync("docs/app.js", "utf8");
 const name = "模拟学生",
   id = "00000000099",
   code = "a".repeat(32);
-let sent,
+let mineToken,
+  sent,
   lastLogin,
   scroll,
   uploads = 0;
@@ -44,13 +45,21 @@ async function page(saved, admin = false, existing = 0) {
   w.HTMLCanvasElement.prototype.toBlob = (cb) => cb(new Blob(["sample"]));
   w.URL.createObjectURL = () => crypto.randomUUID();
   w.URL.revokeObjectURL = () => {};
-  if (saved) w.localStorage.setItem("class-score:student:v1", saved);
+  if (saved) w.localStorage.setItem("class-score:student:v2", saved);
   w.fetch = async (url, opts) => {
     const a = url.split("/").pop();
     const result = { serverTime: Date.now() };
     if (a === "student") {
       lastLogin = JSON.parse(opts.body);
       result.token = "ok";
+    }
+    if (a === "mine") {
+      mineToken = opts.headers["x-session"];
+      if (mineToken === "expired")
+        return Response.json(
+          { error: "登录失效，请重新验证" },
+          { status: 403 },
+        );
     }
     if (a === "mine")
       result.row = {
@@ -104,17 +113,30 @@ async function page(saved, admin = false, existing = 0) {
   await until(() => w.localStorage.length > 0 && !$("button").disabled);
   assert.equal(uploads, 2);
   assert.equal($("code").textContent, code);
-  const cached = w.localStorage.getItem("class-score:student:v1");
+  const cached = w.localStorage.getItem("class-score:student:v2");
   assert(cached && ![name, id, code].some((v) => cached.includes(v)));
   w.close();
   let same = await page(cached);
-  assert(!same.$("[name=code]").required);
-  await same.login();
-  assert.equal(lastLogin.code, code);
-  assert.equal(lastLogin.first, false);
+  await until(() => same.$("input[type=file]"));
+  assert(!same.$("[name=id]"));
+  assert.equal(mineToken, cached);
+  assert.equal(sent.remember, true);
+  const expired = await page("expired");
+  await until(() => expired.$("[name=code]"));
+  assert(expired.$("[name=code]").required);
+  assert.equal(expired.w.localStorage.length, 0);
+  expired.w.close();
+  const optout = await page();
+  optout.$("input[type=checkbox]").click();
+  await wait(50);
+  await optout.login();
+  assert.equal(lastLogin.remember, false);
+  optout.w.close();
   same.$(".device button").click();
   await wait(80);
   assert.equal(same.w.localStorage.length, 0);
+  assert(same.$("[name=id]"));
+  assert(!same.$("input[type=file]"));
   same.w.close();
   let other = await page();
   other.w.document.querySelectorAll("nav button")[1].click();
@@ -148,7 +170,7 @@ async function page(saved, admin = false, existing = 0) {
   assert.equal(many.$("code").textContent, code);
   many.w.close();
   const partial = await page(cached, false, 49);
-  await partial.login();
+  await until(() => partial.$("input[type=file]"));
   await batch(partial, 2);
   assert(partial.$("output").textContent.includes("还能添加 1 张"));
   await batch(partial, 1);

@@ -1,5 +1,11 @@
-import { remembered, saveCode, readCode, forget } from "./device";
-import { api } from "./api";
+import {
+  remembered,
+  savedSession,
+  persistSession,
+  readCode,
+  forget,
+} from "./device";
+import { api, currentSession, restoreSession } from "./api";
 import { createRoot } from "react-dom/client";
 function Proof({ file, small = false }) {
   const [src, set] = useState(""),
@@ -157,13 +163,15 @@ export default function Portal({ admin }: { admin: boolean }) {
     [msg, M] = useState(""),
     [q, Q] = useState(""),
     [filter, T] = useState("全部");
-  const [saved, Saved] = useState(() => !admin && remembered());
+  const [initial] = useState(() => (admin ? "" : savedSession()));
+  const [restoring, Restoring] = useState(!!initial);
+  const [saved, Saved] = useState(() => !admin && (remembered() || !!initial));
   const [edit, setEdit] = useState(saved);
   const [remember, Remember] = useState(true);
   const [missing, Missing] = useState(false);
   const [saveFailed, SaveFailed] = useState(false);
-  async function storeStudent(id, name, code) {
-    const ok = await saveCode(id, name, code);
+  function storeStudent() {
+    const ok = persistSession(currentSession());
     Saved(ok);
     SaveFailed(!ok);
   }
@@ -172,6 +180,10 @@ export default function Portal({ admin }: { admin: boolean }) {
       return;
     if (!forget()) {
       M("清除失败，请在浏览器中清除本站数据");
+      return;
+    }
+    if (data.row) {
+      void act("logout");
       return;
     }
     Saved(false);
@@ -232,7 +244,28 @@ export default function Portal({ admin }: { admin: boolean }) {
     return () => clearTimeout(t);
   }, [!!data.rows, !!data.row]);
   useEffect(() => {
-    load("info").catch(() => M("连接失败，请刷新重试"));
+    async function start() {
+      if (initial) {
+        restoreSession(initial);
+        try {
+          await load("mine");
+          return;
+        } catch (e) {
+          restoreSession("");
+          if (/登录失效|会话已失效/.test(e.message)) {
+            if (savedSession() === initial) forget();
+            M("登录已失效，请使用修改码重新验证。");
+          } else {
+            M("自动登录失败，请刷新重试或使用修改码。");
+          }
+          Saved(false);
+        } finally {
+          Restoring(false);
+        }
+      }
+      await load("info");
+    }
+    start().catch(() => M("连接失败，请刷新重试"));
   }, []);
   useEffect(() => {
     const t = setInterval(() => N(Date.now() + (data.offset || 0)), 1000);
@@ -245,11 +278,27 @@ export default function Portal({ admin }: { admin: boolean }) {
     try {
       const values = Object.fromEntries(new FormData(form));
       if (action === "logout") {
-        try {
-          await api("logout");
-        } finally {
-          location.reload();
-        }
+        if (!admin && savedSession() === currentSession()) forget();
+        const closing = api("logout");
+        restoreSession("");
+        pics.forEach((p) => URL.revokeObjectURL(p.src));
+        P([]);
+        K([]);
+        Saved(false);
+        Remember(false);
+        Missing(false);
+        SaveFailed(false);
+        setEdit(false);
+        setReceipt("");
+        Q("");
+        T("全部");
+        D({
+          serverTime: data.serverTime,
+          deadline: data.deadline,
+          offset: data.offset,
+          demo: data.demo,
+        });
+        await closing;
         return;
       }
       if (action === "student" || action === "login") {
@@ -265,6 +314,7 @@ export default function Portal({ admin }: { admin: boolean }) {
             id: sid,
             name,
             code: typed || auto,
+            remember: !admin && remember,
             first,
             invite,
           });
@@ -275,7 +325,7 @@ export default function Portal({ admin }: { admin: boolean }) {
           }
           throw e;
         }
-        if (!admin && typed && remember) await storeStudent(sid, name, typed);
+        if (!admin && !first && remember) storeStudent();
         await load();
       } else if (action === "send") {
         if (closed) throw Error("已截止");
@@ -311,11 +361,11 @@ export default function Portal({ admin }: { admin: boolean }) {
               role: p.role.trim(),
             };
         });
-        const result = await api("send", { stamp, files, materials });
+        const result = await api("send", { stamp, files, materials, remember });
         if (result.editCode) {
           setReceipt(result.editCode);
           SaveFailed(false);
-          if (remember) await storeStudent(row.id, row.name, result.editCode);
+          if (remember) storeStudent();
           window.scrollTo(0, 0);
         }
         M("");
@@ -337,6 +387,12 @@ export default function Portal({ admin }: { admin: boolean }) {
       B(false);
     }
   }
+  if (restoring)
+    return (
+      <main>
+        <article role="status">正在验证登录信息…</article>
+      </main>
+    );
   function editPicture(i: number, patch: Partial<Pic>) {
     P(pics.map((p, j) => (i === j ? { ...p, ...patch } : p)));
   }
@@ -351,7 +407,7 @@ export default function Portal({ admin }: { admin: boolean }) {
         </strong>
         {data.rows || row ? (
           <button disabled={busy} onClick={() => act("logout")}>
-            退出登录
+            {admin ? "退出登录" : "退出 / 切换账号"}
           </button>
         ) : (
           <small>{admin ? "班长专用" : "学生端"}</small>
@@ -394,7 +450,7 @@ export default function Portal({ admin }: { admin: boolean }) {
             <code style={{ userSelect: "all" }}>{receipt}</code>
             <p>
               {saved
-                ? "本浏览器已记住你，下次只需填写姓名和学号。"
+                ? "本浏览器已记住你，30 天内再次打开可直接查看材料。"
                 : "本次未记住设备。"}
               请截图或复制保存，换设备、换浏览器或清除缓存后需要此码。
             </p>
@@ -419,7 +475,11 @@ export default function Portal({ admin }: { admin: boolean }) {
         )}
         {saved && (
           <div className="device">
-            <span>已记住此浏览器</span>
+            <span>
+              {row
+                ? "本浏览器已开启自动登录"
+                : "旧版已记住修改码，请再验证一次"}
+            </span>
             <button type="button" disabled={busy} onClick={clearDevice}>
               忘记此设备
             </button>
@@ -540,7 +600,8 @@ export default function Portal({ admin }: { admin: boolean }) {
               {!admin && (
                 <p id="remember-help">
                   <small>
-                    勾选后，下次在同一台设备上用原来的浏览器打开，只需填写姓名和完整学号。在微信里提交的，请仍从微信打开。换设备、换浏览器或清除网站数据后，需要输入修改码。
+                    勾选后，30
+                    天内用同一浏览器打开可直接进入，无需再填姓名、学号和修改码。微信里提交的请仍从微信打开。其他能使用此浏览器的人也能查看和修改材料，请仅在私人设备上勾选。
                   </small>
                 </p>
               )}

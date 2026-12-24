@@ -23,7 +23,7 @@ alter table score.people alter column student_hash drop not null;
 update score.people set student_hash=null where stamp is null;
 delete from score.sessions where not admin;
 create or replace function public.score_api(p jsonb) returns jsonb
-language plpgsql security definer set search_path=score,pg_catalog as $
+language plpgsql security definer set search_path=score,pg_catalog as $$
 declare
  a text:=p->>'action'; who text:=p->>'id'; s sessions; r people; cfg settings;
  details jsonb; info jsonb; cnt int; paths text[]; ev text; keyname text:=p->>'key';
@@ -47,6 +47,9 @@ begin
  end if;
  delete from sessions where expires<=now();
  insert into sessions values(p->>'newhash',who,a='login',now()+interval '2 hours');
+ if a='student' and r.stamp is not null and p->>'remember'='true' then
+ update sessions set expires=now()+interval '30 days' where hash=p->>'newhash' and not admin;
+ end if;
  insert into audit(actor,event) values(who,a);
  return info;
  end if;
@@ -107,6 +110,9 @@ begin
  if p->>'issue' is distinct from 'true' or p->>'newhash' is null then return '{"error":"请刷新页面后重试"}';end if;
  update people set student_hash=p->>'newhash' where id=who;
  delete from sessions where id=who and not admin and hash<>s.hash;
+ if p->>'remember'='true' then
+ update sessions set expires=now()+interval '30 days' where hash=s.hash and not admin;
+ end if;
  end if;
  update people set materials=details,files=paths,stamp=gen_random_uuid(),submitted=now(),score=null,note='',returned=false where id=who;
  ev:='提交 '||cardinality(paths)||' 张';
@@ -114,7 +120,7 @@ begin
  end if;
  update people set history=history||jsonb_build_array(jsonb_build_object('at',now(),'event',ev)) where id=who;
  return jsonb_build_object('ok',true,'issued',a='send' and r.stamp is null);
-end $;
+end $$;
 revoke all on function public.score_api(jsonb) from public,anon,authenticated;
 grant execute on function public.score_api(jsonb) to service_role;
 create function public.score_gc(done text[]) returns text[] language plpgsql security definer set search_path=score,pg_catalog as $$

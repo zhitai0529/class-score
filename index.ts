@@ -46,10 +46,10 @@ Deno.serve(async req=>{
  return json({key})
  }
  if(!['student','login','info','logout','mine','image','list','deadline','renew','score','return','send'].includes(action))return json({},403)
- const {id,name,code,invite,first,key,stamp,files,materials,deadline,score,note}=await req.json()
+ const {id,name,code,remember,invite,first,key,stamp,files,materials,deadline,score,note}=await req.json()
  const token=crypto.randomUUID().replaceAll('-','')
  if(action==='score'&&!/^\d{1,5}(\.\d{1,2})?$/.test(String(score)))return json({error:'请输入有效分数'},400)
- const result=await call({id,name,invite,first:first===true,issue:action==='send',key,stamp,files,materials,deadline,score,note:String(note??''),secret:await digest(String(code||'')),newhash:await digest(token)})
+ const result=await call({id,name,remember:remember===true,invite,first:first===true,issue:action==='send',key,stamp,files,materials,deadline,score,note:String(note??''),secret:await digest(String(code||'')),newhash:await digest(token)})
  if(result.error)return json(result,403)
  if(action==='send'&&result.issued)result.editCode=token
  if(action==='image'&&result.ok)return image(await api(bucket+'/'+key,undefined,'GET'))

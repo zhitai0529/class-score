@@ -1,4 +1,10 @@
 let token = "";
+export function currentSession() {
+  return token;
+}
+export function restoreSession(value: string) {
+  token = value;
+}
 export async function api(action: string, data: any = {}, file?: Blob) {
   const r = await fetch(
     "https://qzewsffiztsdpgqajwyy.supabase.co/functions/v1/class-score/" +
