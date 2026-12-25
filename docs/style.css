@@ -554,3 +554,24 @@ output {
 .proof:has(.relation select) .photo {
   cursor: default;
 }
+
+.addBar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 0;
+  background: white;
+}
+.addBar .primary { min-height: 50px; padding: 10px; font-size: 16px; box-shadow: 0 3px 8px #14448c22; }
+.addBar span { font-size: 13px; background: #ffffff26; padding: 2px 9px; border-radius: 12px; white-space: nowrap; }
+.materials h2 { margin-bottom: 0; }
+.guide { color: #435e7c; font-size: 14px; margin: 7px 0; }
+.activity { border: 1px solid #cbdcf1; border-radius: 15px; margin-top: 16px; padding: 10px; background: #f5f9ff; }
+.activityTitle { display:flex; align-items:center; justify-content:space-between; font-weight:700; padding: 2px 4px; }
+.activity .proof, .savedProof { margin: 8px 0; background: white; scroll-margin-top: 80px; }
+.savedProof { padding: 6px; border-radius: 10px; }
+.savedProof p { margin: 4px 0; font-size:14px; }
+.addExtra { background: #e3eeff; border: 1px dashed #759ee1; font-weight:600; width:100%; justify-content:center; min-height:44px; }
+.merge { text-decoration: underline; }
+.activity .marked:has(.photo img[alt="补充截图"]) .photo { cursor:default; }
+@media(max-width:390px){ .activity {padding: 7px;} .materials {padding: 12px;} .activity .proof button {padding: 10px 7px;} }

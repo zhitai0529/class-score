@@ -194,18 +194,27 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
   const mixed = await page();
   await mixed.login();
   await batch(mixed, 3);
+  assert(mixed.$(".addBar button").textContent.includes("添加证明照片"));
+  mixed.$("#proof-1 .merge").click();
+  await wait(50);
+  assert.equal(mixed.w.document.querySelectorAll(".activity").length, 2);
+  assert(!mixed.$(".activity select"));
+  assert.equal(mixed.$(".activity").querySelectorAll(".proof").length, 2);
+  mixed.$("#proof-1 button:last-child").click();
+  await wait(50);
+  assert.equal(mixed.w.document.querySelectorAll(".activity").length, 3);
+  mixed.$("#proof-1 .types button:nth-child(2)").click();
+  await wait(60);
+  mixed.$(".addExtra").click();
+  await batch(mixed, 2);
+  assert.equal(mixed.$(".activity").querySelectorAll(".proof").length, 3);
   mixed.$("#proof-0 .types button:nth-child(2)").click();
   await wait(60);
-  mixed.$("form").requestSubmit();
-  await wait(60);
-  assert.equal(scroll, "proof-0");
-  const selector = mixed.$("#proof-0 select");
-  selector.selectedIndex = 2;
-  selector.dispatchEvent(new mixed.w.Event("change", { bubbles: true }));
-  await wait(60);
-  mixed.$("#proof-1 .types button:nth-child(3)").click();
-  await wait(60);
-  assert.equal(mixed.$("#proof-0 select").options.length, 2);
+  assert(mixed.$("output").textContent.includes("先移除"));
+  assert.equal(
+    mixed.$("#proof-0 .types button").getAttribute("aria-pressed"),
+    "true",
+  );
   for (const el of mixed.w.document.querySelectorAll(
     "#proof-1 .relation input",
   )) {
@@ -216,16 +225,30 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
     el.dispatchEvent(new mixed.w.Event("input", { bubbles: true }));
     await wait(30);
   }
-  for (const n of [1, 2]) {
+  for (const n of [0, 1, 2]) {
     mixed.$("#proof-" + n + " .photo").click();
     await wait(40);
   }
   mixed.$("form").requestSubmit();
   await until(() => mixed.$("code"));
-  assert.equal(sent.materials[sent.files[0]].parent, sent.files[2]);
+  for (const n of [3, 4])
+    assert.equal(sent.materials[sent.files[n]].parent, sent.files[0]);
   assert.equal(sent.materials[sent.files[1]].kind, "team");
   mixed.w.close();
-  console.log("PASS: supplementary first, team, later personal proof");
+  const old = await page(cached, false, 2);
+  await until(() => old.$(".addExtra"));
+  old.$(".addExtra").click();
+  await batch(old, 1);
+  old.$(".savedProof button").click();
+  await wait(50);
+  assert.equal(old.w.document.querySelectorAll(".savedProof").length, 2);
+  old.$("form").requestSubmit();
+  await until(() => old.$("code"));
+  assert.equal(sent.materials[sent.files[2]].parent, "old0");
+  old.w.close();
+  console.log(
+    "PASS: grouped photos, merge/split, team, saved personal proof and multi-add",
+  );
   let manager = await page(cached, true);
   assert(manager.$("[name=code]").required);
   assert(!manager.$(".device"));
