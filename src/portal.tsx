@@ -1,3 +1,13 @@
+import { CircleEditor } from "./CircleEditor";
+import {
+  fingerprint,
+  print,
+  original,
+  tagged,
+  similar,
+  maxBytes,
+  type Print,
+} from "./photos";
 import {
   remembered,
   savedSession,
@@ -7,7 +17,15 @@ import {
 } from "./device";
 import { api, currentSession, restoreSession } from "./api";
 import { createRoot } from "react-dom/client";
-function Proof({ file, small = false }) {
+function Proof({
+  file,
+  small = false,
+  prints,
+}: {
+  file: string;
+  small?: boolean;
+  prints?: Map<string, Print>;
+}) {
   const [src, set] = useState(""),
     [err, E] = useState(false),
     [zoom, Z] = useState(false);
@@ -16,10 +34,29 @@ function Proof({ file, small = false }) {
       url = "";
     api("image", { key: file })
       .then((r) => r.blob())
-      .then((b) => {
-        if (alive) set((url = URL.createObjectURL(b)));
+      .then(async (b) => {
+        if (!alive) return;
+        set((url = URL.createObjectURL(b)));
+        if (prints) {
+          try {
+            const hash = await original(b);
+            if (!alive) return;
+            prints.set(file, { hash });
+            const img = new Image();
+            img.src = url;
+            await img.decode();
+            if (alive) prints.set(file, print(img, hash));
+          } catch {
+            if (alive && !prints.has(file)) prints.set(file, { hash: "" });
+          }
+        }
       })
-      .catch(() => E(true));
+      .catch(() => {
+        if (alive) {
+          prints?.set(file, { hash: "" });
+          E(true);
+        }
+      });
     return () => {
       alive = false;
       if (url) URL.revokeObjectURL(url);
@@ -107,6 +144,7 @@ import {
 } from "lucide-react";
 const MAX_IMAGES = 50;
 type Pic = {
+  signature: Print;
   kind?: "personal" | "extra" | "team";
   parent?: string;
   team?: string;
@@ -147,11 +185,14 @@ async function jpeg(p: Pic) {
     const result = await new Promise<Blob>((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject()), "image/jpeg", q),
     );
-    if (result.size <= 320 * 1024 || (q <= 0.56 && result.size <= 1048576)) {
+    if (
+      result.size <= 320 * 1024 ||
+      (q <= 0.56 && result.size <= 1048576 - 100)
+    ) {
       c.width = 0;
       c.height = 0;
       m.removeAttribute("src");
-      return result;
+      return tagged(result, p.signature.hash);
     }
   }
   throw Error("压缩后仍超过 1 MB，请裁剪后再试");
@@ -201,6 +242,8 @@ export default function Portal({ admin }: { admin: boolean }) {
   const invite = location.hash.slice(1).split(/[?&]/)[0];
   const [now, N] = useState(0);
 
+  const savedPrints = useRef(new Map<string, Print>());
+  const [editing, setEditing] = useState<number | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const targetProof = useRef("");
   function pick(parent = "") {
@@ -312,6 +355,7 @@ export default function Portal({ admin }: { admin: boolean }) {
       });
       if (action === "logout") {
         if (savedSession() === currentSession()) forget();
+        savedPrints.current.clear();
         const closing = api("logout");
         restoreSession("");
         pics.forEach((p) => URL.revokeObjectURL(p.src));
@@ -363,6 +407,21 @@ export default function Portal({ admin }: { admin: boolean }) {
       } else if (action === "send") {
         if (closed) throw Error("已截止");
         if (!total) throw Error("请先添加证明图片");
+
+        if (pics.length && keep.some((k) => !savedPrints.current.has(k))) {
+          throw Error("已交照片尚未加载完成，请稍后再提交，以便检查重复");
+        }
+        const duplicate = pics.findIndex((p) =>
+          keep.some(
+            (k) => savedPrints.current.get(k)?.hash === p.signature.hash,
+          ),
+        );
+        if (duplicate >= 0)
+          throw Error(
+            "第 " +
+              (keep.length + duplicate + 1) +
+              " 张与已交照片重复，请移除后再提交",
+          );
         const unmarked = errors.findIndex(Boolean);
         if (unmarked >= 0) {
           Missing(true);
@@ -448,6 +507,18 @@ export default function Portal({ admin }: { admin: boolean }) {
   }
   return (
     <>
+      {editing != null && pics[editing] && (
+        <CircleEditor
+          photo={pics[editing]}
+          target={
+            pics[editing].kind === "team" ? "团队名称" : "「" + row.name + "」"
+          }
+          close={(point) => {
+            if (point) editPicture(editing, point);
+            setEditing(null);
+          }}
+        />
+      )}
       <header>
         <strong>
           <BookOpenCheck /> 班级手册
@@ -888,64 +959,142 @@ export default function Portal({ admin }: { admin: boolean }) {
                     targetProof.current = "";
                     const files = Array.from(e.target.files || []);
                     e.target.value = "";
-                    if (files.length + total > MAX_IMAGES)
-                      return M(
-                        "每人最多 " +
-                          MAX_IMAGES +
-                          " 张，还能添加 " +
-                          (MAX_IMAGES - total) +
-                          " 张，请重新选择",
-                      );
+                    if (!files.length) return;
                     B(true);
                     M("");
+                    const selected = [
+                      ...keep.map((k) => savedPrints.current.get(k)),
+                      ...pics.map((p) => p.signature),
+                    ];
+                    const warnings: string[] = [];
+                    if (keep.some((k) => !savedPrints.current.get(k)?.sample))
+                      warnings.push("部分已交照片未读完，暂时无法完整比对");
+                    const candidates: {
+                      file: File;
+                      hash: string;
+                      index: number;
+                    }[] = [];
+                    const known = new Set(
+                      selected.map((x) => x?.hash).filter(Boolean),
+                    );
+                    let added = 0;
                     try {
                       for (const [index, file] of files.entries()) {
-                        M("正在读取 " + (index + 1) + " / " + files.length);
-                        if (file.size > 25000000) throw Error();
-                        const image = new Image();
-                        image.src = URL.createObjectURL(file);
-                        await image.decode();
-                        if (Math.max(image.width, image.height) > 2200) {
-                          const c = document.createElement("canvas"),
-                            s = 2200 / Math.max(image.width, image.height);
-                          c.width = image.width * s;
-                          c.height = image.height * s;
-                          c.getContext("2d")!.drawImage(
-                            image,
-                            0,
-                            0,
-                            c.width,
-                            c.height,
+                        if (file.size > maxBytes) {
+                          warnings.push(
+                            "所选第 " + (index + 1) + " 张超过 30 MB，已跳过",
                           );
-                          URL.revokeObjectURL(image.src);
-                          image.src = URL.createObjectURL(
-                            await new Promise<Blob>((ok, fail) =>
-                              c.toBlob(
-                                (b) => (b ? ok(b) : fail()),
-                                "image/jpeg",
-                                0.94,
-                              ),
-                            ),
-                          );
-                          await image.decode();
+                          continue;
                         }
-                        const pic: Pic = {
-                          kind: parent ? "extra" : "personal",
-                          parent,
-                          src: image.src,
-                          width: image.width,
-                          height: image.height,
-                          r: 0.12,
-                        };
-                        image.removeAttribute("src");
-                        P((old) => [...old, pic]);
+                        M("正在检查 " + (index + 1) + " / " + files.length);
+                        try {
+                          const hash = await fingerprint(file);
+                          if (
+                            known.has(hash) ||
+                            keep.some(
+                              (k) => savedPrints.current.get(k)?.hash === hash,
+                            )
+                          ) {
+                            warnings.push(
+                              "所选第 " + (index + 1) + " 张重复，已跳过",
+                            );
+                            continue;
+                          }
+                          known.add(hash);
+                          candidates.push({ file, hash, index });
+                        } catch {
+                          warnings.push("第 " + (index + 1) + " 张无法读取");
+                        }
                       }
-                      M("");
-                    } catch {
-                      M("图片读取失败，请尝试上传截图");
+                      if (candidates.length + total > MAX_IMAGES)
+                        return M(
+                          "每人最多 50 张，还能添加 " +
+                            (MAX_IMAGES - total) +
+                            " 张，请重新选择",
+                        );
+                      for (const { file, hash, index } of candidates) {
+                        M("正在读取 " + (index + 1) + " / " + files.length);
+                        const image = new Image();
+                        try {
+                          image.src = URL.createObjectURL(file);
+                          await image.decode();
+                          if (Math.max(image.width, image.height) > 2200) {
+                            const c = document.createElement("canvas"),
+                              s = 2200 / Math.max(image.width, image.height);
+                            c.width = image.width * s;
+                            c.height = image.height * s;
+                            c.getContext("2d")!.drawImage(
+                              image,
+                              0,
+                              0,
+                              c.width,
+                              c.height,
+                            );
+                            URL.revokeObjectURL(image.src);
+                            image.src = URL.createObjectURL(
+                              await new Promise<Blob>((ok, fail) =>
+                                c.toBlob(
+                                  (b) => (b ? ok(b) : fail()),
+                                  "image/jpeg",
+                                  0.94,
+                                ),
+                              ),
+                            );
+                            await image.decode();
+                          }
+                          const signature = print(image, hash);
+                          const compare = [
+                            ...keep.map((k) => savedPrints.current.get(k)),
+                            ...selected.slice(keep.length),
+                          ];
+                          if (compare.some((x) => x?.hash === hash)) {
+                            warnings.push(
+                              "所选第 " + (index + 1) + " 张重复，已跳过",
+                            );
+                            continue;
+                          }
+                          const match = compare.findIndex(
+                            (x) => x && similar(x, signature),
+                          );
+                          if (match >= 0)
+                            warnings.push(
+                              "所选第 " +
+                                (index + 1) +
+                                " 张与第 " +
+                                (match + 1) +
+                                " 张相似，已保留，请核对是否重复",
+                            );
+                          selected.push(signature);
+                          const pic: Pic = {
+                            signature,
+                            kind: parent ? "extra" : "personal",
+                            parent,
+                            src: image.src,
+                            width: image.width,
+                            height: image.height,
+                            r: 0.12,
+                          };
+                          image.removeAttribute("src");
+                          P((old) => [...old, pic]);
+                          added++;
+                        } catch {
+                          warnings.push(
+                            "所选第 " + (index + 1) + " 张读取失败，已跳过",
+                          );
+                        } finally {
+                          if (image.hasAttribute("src"))
+                            URL.revokeObjectURL(image.src);
+                        }
+                      }
+                      M(
+                        warnings.slice(0, 3).join("；") +
+                          (warnings.length > 3
+                            ? "（共 " + warnings.length + " 条提醒）"
+                            : ""),
+                      );
                     } finally {
                       B(false);
-                      if (files.length)
+                      if (added)
                         requestAnimationFrame(() =>
                           document
                             .getElementById("proof-" + pics.length)
@@ -957,7 +1106,8 @@ export default function Portal({ admin }: { admin: boolean }) {
               )}
               {!closed && (
                 <p className="guide">
-                  不同活动可以一次选多张。同一活动截不完？先选有姓名的那张，再点它下方的「加补充截图」。
+                  每张不超过 30
+                  MB，重复照片会提示。不同活动可以一次选多张。同一活动截不完？先选有姓名的那张，再点它下方的「加补充截图」。
                 </p>
               )}
               {stamp && !closed && (
@@ -982,7 +1132,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                             <p>
                               {extra ? "补充截图" : label(meta, keep)} · 已交
                             </p>
-                            <Proof file={k} />
+                            <Proof file={k} prints={savedPrints.current} />
                             {!closed && (
                               <button
                                 type="button"
@@ -1053,10 +1203,10 @@ export default function Portal({ admin }: { admin: boolean }) {
                               {p.kind === "extra"
                                 ? "与上面的姓名页一起提交，不用圈名。"
                                 : p.kind === "team"
-                                  ? "奖状只写队名时，点图中的团队名称加圈。"
+                                  ? "奖状只写队名时，点图全屏圈出团队名称。"
                                   : p.x == null
-                                    ? "请点下方图片里的「" + row.name + "」"
-                                    : "点图片可移动红圈"}
+                                    ? "点图全屏，圈出「" + row.name + "」"
+                                    : "点图全屏调整红圈"}
                             </span>
                           </div>
                           {p.kind === "team" && (
@@ -1088,14 +1238,23 @@ export default function Portal({ admin }: { admin: boolean }) {
                             </div>
                           )}
                           <div
+                            role={extra ? undefined : "button"}
+                            tabIndex={extra ? undefined : 0}
+                            aria-label={extra ? undefined : "全屏圈选"}
+                            onKeyDown={(e) => {
+                              if (
+                                !busy &&
+                                !extra &&
+                                (e.key === "Enter" || e.key === " ")
+                              ) {
+                                e.preventDefault();
+                                setEditing(i);
+                              }
+                            }}
                             className="photo"
                             onClick={(e) => {
                               if (busy || p.kind === "extra") return;
-                              const b = e.currentTarget.getBoundingClientRect();
-                              editPicture(i, {
-                                x: (e.clientX - b.left) / b.width,
-                                y: (e.clientY - b.top) / b.height,
-                              });
+                              setEditing(i);
                             }}
                           >
                             <img

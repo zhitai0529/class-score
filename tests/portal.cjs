@@ -27,6 +27,7 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
   });
   Object.defineProperty(w, "crypto", { value: crypto });
   Object.assign(w, {
+    Blob,
     TextEncoder,
     TextDecoder,
     scrollTo() {},
@@ -35,6 +36,12 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
   w.HTMLElement.prototype.scrollIntoView = function () {
     scroll = this.id;
   };
+  w.HTMLElement.prototype.getBoundingClientRect = () => ({
+    width: 400,
+    height: 600,
+    left: 0,
+    top: 0,
+  });
   w.HTMLImageElement.prototype.decode = async () => {};
   w.HTMLCanvasElement.prototype.getContext = () => ({
     drawImage() {},
@@ -102,17 +109,38 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
   }
   return { w, $, login };
 }
+async function mark(w, i) {
+  const $ = (s) => w.document.querySelector(s);
+  $("#proof-" + i + " .photo").click();
+  await wait(6);
+  const view = $(".circleEditor .photo");
+  assert(view);
+  view.dispatchEvent(
+    new w.MouseEvent("click", { bubbles: true, clientX: 120, clientY: 300 }),
+  );
+  await wait(6);
+  $(".circleEditor .finish").click();
+  await wait(6);
+  assert(!$(".circleEditor"));
+}
 (async () => {
   let { w, $, login } = await page();
   await login();
   assert(lastLogin.first);
   let input = $("input[type=file]");
   Object.defineProperty(input, "files", {
-    value: [{ size: 30 }, { size: 60 }],
+    value: [new Blob(["first"]), new Blob(["second"])],
   });
   input.dispatchEvent(new w.Event("change", { bubbles: true }));
   await wait(80);
   $("#proof-0 .photo").click();
+  await wait(30);
+  assert($(".finish").disabled);
+  $(".editorTop button").click();
+  await wait(20);
+  assert(!$("#proof-0 .photo div"));
+  await mark(w, 0);
+  assert.equal($("#proof-0 .photo div").style.left, "30%");
   await wait(30);
   $("form").requestSubmit();
   await wait(80);
@@ -120,7 +148,7 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
   assert.equal(uploads, 0);
   assert($("#proof-1 .hint").textContent.includes("第 2 张"));
   assert($("#proof-1 .hint").textContent.includes(name));
-  $("#proof-1 .photo").click();
+  await mark(w, 1);
   await wait(50);
   $("form").requestSubmit();
   await until(() => w.localStorage.length > 0 && !$("button").disabled);
@@ -160,11 +188,36 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
     const input = tab.$("input[type=file]");
     Object.defineProperty(input, "files", {
       configurable: true,
-      value: Array.from({ length: n }, () => ({ size: 40 })),
+      value: Array.from({ length: n }, () => new Blob([crypto.randomUUID()])),
     });
     input.dispatchEvent(new tab.w.Event("change", { bubbles: true }));
     await wait(120);
   };
+  const dup = await page();
+  await dup.login();
+  const select = async (files) => {
+    const node = dup.$("input[type=file]");
+    Object.defineProperty(node, "files", { configurable: true, value: files });
+    node.dispatchEvent(new dup.w.Event("change", { bubbles: true }));
+    await wait(100);
+  };
+  const one = new Blob(["same"]);
+  const boundary = {
+    size: 30 * 1024 * 1024,
+    arrayBuffer: async () => new Uint8Array([1]).buffer,
+  };
+  await select([
+    one,
+    new Blob(["same"]),
+    boundary,
+    { size: boundary.size + 1 },
+  ]);
+  assert.equal(dup.w.document.querySelectorAll(".proof").length, 2);
+  assert.match(dup.$("output").textContent, /重复.*30 MB/);
+  await select([one]);
+  assert.match(dup.$("output").textContent, /重复/);
+  assert.equal(dup.w.document.querySelectorAll(".proof").length, 2);
+  dup.w.close();
   const many = await page();
   await many.login();
   await batch(many, 12);
@@ -174,7 +227,7 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
   assert.equal(many.w.document.querySelectorAll(".proof").length, 50);
   assert.equal(many.$("input[type=file]"), null);
   for (let i = 0; i < 50; i++) {
-    many.$("#proof-" + i + " .photo").click();
+    await mark(many.w, i);
     await wait(1);
   }
   many.$("form").requestSubmit();
@@ -226,7 +279,7 @@ async function page(saved, admin = false, existing = 0, adminToken = "") {
     await wait(30);
   }
   for (const n of [0, 1, 2]) {
-    mixed.$("#proof-" + n + " .photo").click();
+    await mark(mixed.w, n);
     await wait(40);
   }
   mixed.$("form").requestSubmit();
