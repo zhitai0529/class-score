@@ -92,8 +92,8 @@ aside {
 }
 aside:before,
 aside:after,
-i,
-b {
+aside > i,
+aside > b {
   content: "";
   position: absolute;
 }
@@ -109,7 +109,7 @@ aside:after {
   border-radius: 9px;
   transform: skew(-8deg);
 }
-i {
+aside > i {
   background: #95baf9;
   width: 42px;
   height: 4px;
@@ -117,11 +117,11 @@ i {
   left: 25px;
   transform: rotate(-7deg);
 }
-i + i {
+aside > i + i {
   top: 10px;
   width: 55px;
 }
-b {
+aside > b {
   z-index: 1;
   background: #ffdb72;
   color: #513c00;
@@ -584,7 +584,7 @@ output {
 .circleEditor::backdrop {background:#101721;}
 .editorTop, .editorTools > div {display:flex; align-items:center; justify-content:space-between; gap:5px;}
 .editorTop {padding:calc(8px + env(safe-area-inset-top)) 10px 8px; text-align:center; }
-.editorTop b {overflow-wrap:anywhere;}
+.editorTitle {color:white; font-weight:700; line-height:1.4; overflow-wrap:anywhere; min-width:0;}
 .circleEditor button {min-height:42px; color:white; padding:8px 11px; background:#25354a; white-space:nowrap; justify-content:center;}
 .circleEditor button:disabled {opacity:.45;cursor:default;}
 .circleEditor .finish {background:#2366dc;}
@@ -597,3 +597,25 @@ output {
 .editorTools > div {margin:6px auto 0;max-width:540px;}
 .editorTools button {flex:1;padding:6px 3px;font-size:14px;}
 @media(max-height:480px){.editorTools small{display:none}.editorTop,.editorTools{padding:3px}.circleEditor button{min-height:32px;padding:4px}}
+
+.extraHelp {padding:12px; background:#e7f1ff; border-radius:12px; font-size:14px; color:#234669; line-height:1.55;}
+.extraHelp p {margin:0 0 5px;}
+.extraHelp details {border:none; padding:0 0 9px; color:#2154a8;}
+.extraHelp summary {font-weight:600;}
+.extraHelp details p {margin:4px 0 0; color:#234669;}
+.extraHelp .addExtra {background:white; border:1px solid #82a9ea; gap:4px; padding:9px 3px;}
+.extraHelp small {display:block; margin-top:8px; font-size:13px; color:#425f80;}
+.reviewBox {position:fixed; inset:0; margin:auto; padding:0; border:0; background:transparent; width:100%; height:100%; max-height:none; max-width:none; color:#172e48; z-index:32;}
+.reviewBox::backdrop {background:transparent;}
+.reviewBox[open] {display:grid; place-items:center; padding:16px; background:#0c223b99; overflow:auto;}
+.reviewCard {width:min(100%,380px); border-radius:20px; padding:22px; background:white; box-shadow:0 8px 32px #07193333;}
+.reviewCard h2 {margin:0 0 6px; font-size:20px;}
+.reviewCard p {margin:6px 0 14px; font-size:14px;}
+.reviewCard .reviewTotal {font-weight:700;color:#2158bd;font-size:17px;}
+.reviewCard dl {background:#f2f6fc; border-radius:12px; padding:10px 15px; margin:12px 0;}
+.reviewCard dl div {display:flex;justify-content:space-between; padding:4px 0;}
+.reviewCard dd {margin:0;font-weight:700;}
+.reviewActions {display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+.reviewActions button {justify-content:center; padding:12px 4px; font-size:16px; border-radius:12px;}
+.reviewActions button:first-child {background:#edf3ff;}
+@media(max-width:360px){.editorTools button {font-size:13px;} .addBar .primary {font-size:14px;gap:5px;padding:8px 3px;} .editorTop {gap:4px;} .editorTitle{font-size:14px;}}

@@ -148,9 +148,21 @@ async function mark(w, i) {
   assert.equal(uploads, 0);
   assert($("#proof-1 .hint").textContent.includes("第 2 张"));
   assert($("#proof-1 .hint").textContent.includes(name));
+  assert($(".extraHelp details").textContent.includes("第二页"));
   await mark(w, 1);
   await wait(50);
   $("form").requestSubmit();
+  await until(() => $(".reviewBox"));
+  assert.equal(uploads, 0);
+  assert.match($(".reviewTotal").textContent, /2 项活动证明，2 张图片/);
+  $(".reviewActions button").click();
+  await wait(40);
+  assert(!$(".reviewBox"));
+  assert.equal(uploads, 0);
+  assert($("#proof-1 .photo div"));
+  $("form").requestSubmit();
+  await until(() => $(".reviewBox"));
+  $(".reviewActions .primary").click();
   await until(() => w.localStorage.length > 0 && !$("button").disabled);
   assert.equal(uploads, 2);
   assert.equal($("code").textContent, code);
@@ -231,6 +243,14 @@ async function mark(w, i) {
     await wait(1);
   }
   many.$("form").requestSubmit();
+  await until(() => many.$(".reviewBox"));
+  assert.deepEqual(
+    Array.from(many.w.document.querySelectorAll(".reviewCard dd"), (node) =>
+      parseInt(node.textContent),
+    ),
+    [50, 0, 0],
+  );
+  many.$(".reviewActions .primary").click();
   await until(() => many.$("code"));
   assert.equal(uploads, 52);
   assert.equal(many.$("code").textContent, code);
@@ -247,7 +267,7 @@ async function mark(w, i) {
   const mixed = await page();
   await mixed.login();
   await batch(mixed, 3);
-  assert(mixed.$(".addBar button").textContent.includes("添加证明照片"));
+  assert(mixed.$(".addBar button").textContent.includes("添加新的活动证明"));
   mixed.$("#proof-1 .merge").click();
   await wait(50);
   assert.equal(mixed.w.document.querySelectorAll(".activity").length, 2);
@@ -283,6 +303,14 @@ async function mark(w, i) {
     await wait(40);
   }
   mixed.$("form").requestSubmit();
+  await until(() => mixed.$(".reviewBox"));
+  assert.deepEqual(
+    Array.from(mixed.w.document.querySelectorAll(".reviewCard dd"), (node) =>
+      parseInt(node.textContent),
+    ),
+    [2, 1, 2],
+  );
+  mixed.$(".reviewActions .primary").click();
   await until(() => mixed.$("code"));
   for (const n of [3, 4])
     assert.equal(sent.materials[sent.files[n]].parent, sent.files[0]);
@@ -296,6 +324,14 @@ async function mark(w, i) {
   await wait(50);
   assert.equal(old.w.document.querySelectorAll(".savedProof").length, 2);
   old.$("form").requestSubmit();
+  await until(() => old.$(".reviewBox"));
+  assert.deepEqual(
+    Array.from(old.w.document.querySelectorAll(".reviewCard dd"), (node) =>
+      parseInt(node.textContent),
+    ),
+    [2, 0, 1],
+  );
+  old.$(".reviewActions .primary").click();
   await until(() => old.$("code"));
   assert.equal(sent.materials[sent.files[2]].parent, "old0");
   old.w.close();

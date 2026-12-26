@@ -243,6 +243,20 @@ export default function Portal({ admin }: { admin: boolean }) {
   const [now, N] = useState(0);
 
   const savedPrints = useRef(new Map<string, Print>());
+  const [review, setReview] = useState(false);
+  const reviewBox = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!review) return;
+    const modal = reviewBox.current!;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (modal.showModal) modal.showModal();
+    else modal.setAttribute("open", "");
+    return () => {
+      modal.close?.();
+      document.body.style.overflow = previous;
+    };
+  }, [review]);
   const [editing, setEditing] = useState<number | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const targetProof = useRef("");
@@ -286,11 +300,12 @@ export default function Portal({ admin }: { admin: boolean }) {
         (e) => e.meta?.kind === "extra" && e.meta.parent === main.key,
       ),
     }));
+  const teams = groups.filter(({ main }) => main.meta?.kind === "team").length;
   function problem(p: Pic) {
     if (p.kind === "extra")
       return choices.some((x) => x.key === p.parent)
         ? ""
-        : "请移除这张截图，再从姓名页下方添加";
+        : "请删除此图片截图，再从姓名页下方添加";
     if (p.kind === "team")
       return p.x == null
         ? "请圈出团队名称"
@@ -344,7 +359,12 @@ export default function Portal({ admin }: { admin: boolean }) {
     const t = setInterval(() => N(Date.now() + (data.offset || 0)), 1000);
     return () => clearInterval(t);
   }, [data.offset]);
-  async function act(action: string, form?: HTMLFormElement, id = "") {
+  async function act(
+    action: string,
+    form?: HTMLFormElement,
+    id = "",
+    confirmed = false,
+  ) {
     if (busy) return;
     B(true);
     M("");
@@ -432,7 +452,10 @@ export default function Portal({ admin }: { admin: boolean }) {
           );
           return;
         }
-        if (stamp && !confirm("更新后将重新审核，是否继续？")) return;
+        if (!confirmed) {
+          setReview(true);
+          return;
+        }
         const files = [...keep];
         for (const [i, p] of pics.entries()) {
           M("正在上传 " + (i + 1) + " / " + pics.length);
@@ -507,6 +530,59 @@ export default function Portal({ admin }: { admin: boolean }) {
   }
   return (
     <>
+      {review && (
+        <dialog
+          className="reviewBox"
+          ref={reviewBox}
+          aria-labelledby="reviewTitle"
+          onCancel={(e) => {
+            e.preventDefault();
+            setReview(false);
+          }}
+        >
+          <div className="reviewCard">
+            <h2 id="reviewTitle">确认提交材料？</h2>
+            <p className="reviewTotal">
+              共 {groups.length} 项活动证明，{total} 张图片
+            </p>
+            <dl>
+              <div>
+                <dt>个人证明</dt>
+                <dd>{groups.length - teams} 张</dd>
+              </div>
+              <div>
+                <dt>团队证明</dt>
+                <dd>{teams} 张</dd>
+              </div>
+              <div>
+                <dt>补充截图</dt>
+                <dd>{total - groups.length} 张</dd>
+              </div>
+            </dl>
+            <p>
+              请检查材料是否完整，姓名或队名是否圈对。
+              {stamp && "本次提交将替换原记录并重新审核。"}
+            </p>
+            {closed && <p role="alert">已截止，无法提交。</p>}
+            <div className="reviewActions">
+              <button type="button" onClick={() => setReview(false)}>
+                返回检查
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || !!closed}
+                onClick={() => {
+                  setReview(false);
+                  act("send", undefined, "", true);
+                }}
+              >
+                确认提交
+              </button>
+            </div>
+          </div>
+        </dialog>
+      )}
       {editing != null && pics[editing] && (
         <CircleEditor
           photo={pics[editing]}
@@ -640,7 +716,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                   ))}
                 </nav>
                 <p className="tip">
-                  个人证明点姓名加红圈。同一活动截不完，先加姓名页，再点下方的“加补充截图”。团队奖状请圈队名。
+                  有本人姓名就圈姓名，奖状只有队名就圈队名。同一活动有多页时，先加姓名页，再在下方补图。
                 </p>
               </>
             )}
@@ -939,7 +1015,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                     onClick={() => pick()}
                   >
                     <ImagePlus size={22} />
-                    {total >= MAX_IMAGES ? "已达照片上限" : "添加证明照片"}
+                    {total >= MAX_IMAGES ? "已达照片上限" : "添加新的活动证明"}
                     <span>
                       {total} / {MAX_IMAGES}
                     </span>
@@ -1107,11 +1183,11 @@ export default function Portal({ admin }: { admin: boolean }) {
               {!closed && (
                 <p className="guide">
                   每张不超过 30
-                  MB，重复照片会提示。不同活动可以一次选多张。同一活动截不完？先选有姓名的那张，再点它下方的「加补充截图」。
+                  MB，重复照片会提示。不同活动可以一次选多张，每张默认算一项活动。同一活动有多页时，先选有姓名的那张，再在它下方补图。
                 </p>
               )}
               {stamp && !closed && (
-                <p>移除或补交后，请保存并重新提交。修改后会重新审核。</p>
+                <p>删除或补交后，请点底部「保存修改并提交审核」。</p>
               )}
               {groups.map(({ main, extras }, n) => {
                 const previous =
@@ -1121,7 +1197,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                 return (
                   <div className="activity" key={main.key}>
                     <div className="activityTitle">
-                      活动 {n + 1}
+                      第 {n + 1} 项活动证明
                       <small>{extras.length + 1} 张</small>
                     </div>
                     {[main, ...extras].map(({ key: k, i, meta }, j) => {
@@ -1143,7 +1219,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                                   K(keep.filter((t) => t !== k));
                                 }}
                               >
-                                移除这张
+                                删除此图片
                               </button>
                             )}
                           </div>
@@ -1160,9 +1236,9 @@ export default function Portal({ admin }: { admin: boolean }) {
                           {!extra && (
                             <div className="types">
                               {[
-                                ["personal", "个人证明"],
+                                ["personal", "有本人姓名"],
 
-                                ["team", "团队证明"],
+                                ["team", "仅有团队名称"],
                               ].map(([kind, name]) => (
                                 <button
                                   key={kind}
@@ -1172,7 +1248,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                                   onClick={() => {
                                     if (kind === "team" && extras.length)
                                       return M(
-                                        "请先移除本活动的补充截图，再切换为团队证明",
+                                        "请先移除本活动的补充截图，再切换到「仅有团队名称」",
                                       );
                                     if ((p.kind || "personal") !== kind)
                                       editPicture(i, {
@@ -1203,7 +1279,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                               {p.kind === "extra"
                                 ? "与上面的姓名页一起提交，不用圈名。"
                                 : p.kind === "team"
-                                  ? "奖状只写队名时，点图全屏圈出团队名称。"
+                                  ? "奖状只有队名时，请圈出队名，填写团队名称和本人身份。如果奖状上有你的姓名，请选「有本人姓名」。"
                                   : p.x == null
                                     ? "点图全屏，圈出「" + row.name + "」"
                                     : "点图全屏调整红圈"}
@@ -1312,7 +1388,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                               P(pics.filter((x) => x !== p));
                             }}
                           >
-                            移除
+                            删除此图片
                           </button>
 
                           {extra ? (
@@ -1323,7 +1399,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                                 editPicture(i, { kind: "personal", parent: "" })
                               }
                             >
-                              拆成单独证明
+                              改为独立的活动证明
                             </button>
                           ) : (
                             previous &&
@@ -1341,7 +1417,7 @@ export default function Portal({ admin }: { admin: boolean }) {
                                   })
                                 }
                               >
-                                并入上一项作补充图
+                                这是上一项活动的补充截图
                               </button>
                             )
                           )}
@@ -1351,15 +1427,32 @@ export default function Portal({ admin }: { admin: boolean }) {
                     {!closed &&
                       main.meta?.kind !== "team" &&
                       total < MAX_IMAGES && (
-                        <button
-                          type="button"
-                          className="addExtra"
-                          disabled={busy}
-                          onClick={() => pick(main.key)}
-                        >
-                          <Plus size={18} />
-                          加补充截图
-                        </button>
+                        <div className="extraHelp">
+                          <p>
+                            <b>一张截图无法完整证明这项活动？</b>
+                          </p>
+                          <p>
+                            把同一活动的其他截图加在这里，和上面的姓名页一起提交。
+                          </p>
+                          <details>
+                            <summary>查看志愿活动示例</summary>
+                            <p>
+                              第一页是活动介绍，第二页的名单里有你。先上传第二页并圈出姓名，再点下方按钮补上第一页。
+                            </p>
+                          </details>
+                          <button
+                            type="button"
+                            className="addExtra"
+                            disabled={busy}
+                            onClick={() => pick(main.key)}
+                          >
+                            <Plus size={18} />
+                            添加本次活动的补充截图
+                          </button>
+                          <small>
+                            补充截图不用圈名。其他活动请点顶部蓝色按钮。
+                          </small>
+                        </div>
                       )}
                   </div>
                 );
@@ -1374,7 +1467,7 @@ export default function Portal({ admin }: { admin: boolean }) {
             )}
             {!closed && (
               <button disabled={busy} className="primary">
-                {busy ? "处理中…" : stamp ? "保存并重新提交" : "提交材料"}{" "}
+                {busy ? "处理中…" : stamp ? "保存修改并提交审核" : "提交材料"}{" "}
                 <ArrowRight size={19} />
               </button>
             )}

@@ -73,14 +73,14 @@ export function CircleEditor({
         <button type="button" onClick={() => close()}>
           取消
         </button>
-        <b>点图圈出{target}</b>
+        <span className="editorTitle">请圈出{target}</span>
         <button
           className="finish"
           type="button"
           disabled={point.x == null}
           onClick={() => close(point)}
         >
-          完成
+          保存标记
         </button>
       </div>
       <div className="editorView" ref={viewport}>
@@ -109,7 +109,7 @@ export function CircleEditor({
         </div>
       </div>
       <div className="editorTools">
-        <small>放大后可滑动看图，点错可重新点</small>
+        <small>点图画圈，点错可重新点。放大后可滑动看图。</small>
         <div>
           <button
             type="button"
@@ -119,7 +119,7 @@ export function CircleEditor({
             缩小图片
           </button>
           <button type="button" onClick={() => magnify(1)}>
-            {Math.round(zoom * 100)}% · 复位
+            恢复原图大小
           </button>
           <button
             type="button"
@@ -144,7 +144,7 @@ export function CircleEditor({
             disabled={point.x == null}
             onClick={() => move({ r: point.r })}
           >
-            清除圈
+            重新画圈
           </button>
           <button
             type="button"
